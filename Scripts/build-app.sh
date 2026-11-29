@@ -21,6 +21,7 @@ app="$out/ScrollCapture.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin_dir/ScrollCapture" "$app/Contents/MacOS/ScrollCapture"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 printf '%s\n' "$source_sha" > "$app/Contents/Resources/source-sha.txt"
 if test -z "$(git status --porcelain --untracked-files=normal)"; then dirty=no; else dirty=yes; fi
 printf 'working_tree_dirty=%s\n' "$dirty" >> "$app/Contents/Resources/source-sha.txt"

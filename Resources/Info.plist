@@ -4,6 +4,7 @@
 <key>CFBundleName</key><string>ScrollCapture</string>
 <key>CFBundleDisplayName</key><string>ScrollCapture</string>
 <key>CFBundleIdentifier</key><string>com.yocruzer.ScrollCapture</string>
+<key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundleExecutable</key><string>ScrollCapture</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
