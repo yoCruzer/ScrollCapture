@@ -1,6 +1,10 @@
 # ScrollCapture 人工真机测试 SOP
 
-日期：2026-11-26。适用修复版 `2ec9950`。
+更新日期为 2026-11-29，适用新图标构建 `5c93b07`，最低 macOS 15。[下载与在线 SOP](https://ixyzero.com/scrollcapture/)
+
+## 检查 Finder 和 Dock 图标
+
+先退出旧版，再在 Finder 找到刚解压的 ScrollCapture.app。确认图标显示深靛色底、银白三段长图和青色取景角。缩小 Finder 的图标尺寸后，长图仍应易于辨认。启动同一个 App，核对运行中的 Dock 图标。macOS 版本不同，系统外框可能不同。若仍显示旧图标，退出后从刚解压的文件重新打开。
 
 ## 「预览」首屏故障复测
 
@@ -12,11 +16,7 @@
 
 ## 准备（2 分钟）
 
-1. 用 Finder 的“前往 → 前往文件夹”（⇧⌘G）打开：
-
-   `~/Development/Projects/ScrollCapture/build/`
-
-   双击 **ScrollCapture.app**。不要打开旁边的 `ScrollCapture-303c331.app` 旧版。不要重新构建；重建可能导致权限需要重新授权。
+1. 打开 [下载页](https://ixyzero.com/scrollcapture/)，按「关于本机」显示的芯片或处理器选择 Apple 芯片版或 Intel 版。解压并打开包内的 ScrollCapture.app。本机测试包也可从 `build/icon-preview/` 取得。
 2. 准备一个仅本地保存的测试目录，例如仓库下 `artifacts/owner-20261120/`；该目录已被 Git 忽略。不要把真实截图、窗口标题或私聊上传到公开 PR。
 3. 打开 Safari，用 ⌘O 选择仓库里的 `Fixtures/browser.html`。这是带 `ROW 000…` 行号、彩色横条和右侧纹理的非敏感测试页，无需登录。
 4. 浏览器缩放设为 100%（⌘0），测试期间保持目标窗口尺寸、显示器和缩放不变。将页面滚到彩色正文开头，让框选起点落在一个清楚可辨的行号上。不要框入顶部说明、浏览器工具栏或滚动条；保留右侧纹理有助于定位。
@@ -24,7 +24,7 @@
 
 ### Intel 笔记本
 
-请将 `build/ScrollCapture-2ec9950-intel.zip` 和 `Fixtures/browser.html` 传到 Intel Mac。在“关于本机”确认 macOS 15 或更新，解压后运行其中的 ScrollCapture.app，并为这台机器上的 App 授予录屏权限。先试拖选正文并慢滚三至四次、快滚暂停后回滚恢复、完成保存 PNG，然后退出重开。报告系统版本、屏幕缩放与每项实际结果。Intel 包为本机 ad-hoc 签名，尚未公证。如系统阻止启动，记录提示原文和系统版本即可。
+在 Intel Mac 打开[下载页](https://ixyzero.com/scrollcapture/)，下载 Intel ZIP 和白底编号测试图。在“关于本机”确认 macOS 15 或更新，解压后运行其中的 ScrollCapture.app，并为这台机器上的 App 授予录屏权限。先试拖选正文并慢滚三至四次、快滚暂停后回滚恢复、完成保存 PNG，然后退出重开。报告系统版本、屏幕缩放、Finder 和 Dock 图标与每项实际结果。Intel 包为本机 ad-hoc 签名，尚未公证。如系统阻止启动，记录提示原文和系统版本即可。
 
 ## A. 第一次打开是否看得懂（1 分钟）
 

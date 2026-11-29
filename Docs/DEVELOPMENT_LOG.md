@@ -129,3 +129,10 @@ Owner 重新授权并经系统重新启动同一 clean App 后，真实系统「
 > Use case: logo-brand. Create one original production macOS Dock app icon for ScrollCapture, a utility that stitches vertical scrolling screenshots. A precisely centered deep midnight-indigo rounded squircle tile, satin enamel with a gentle violet glow near the top left and subtle dark edges. On the tile place one bold, tall silver-white capture strip, like three stacked viewport segments fused into a single long image, with one or two thick luminous periwinkle seam bars, and two small, clear cyan capture-corner accents diagonally outside the strip. Intentional visual hierarchy, generous negative space, crisp engineered edges, subtle frosted depth, clean straight front-on geometry, calm premium editorial tone. It should read as one simple emblem even at 32px. Square 1:1 canvas, centered approximately 82% tile footprint, true transparent alpha in all space outside the tile, no external drop shadow. Deliver only the finished standalone icon. No text, logos, camera lens, perspective, surrounding mockup, display frame, sparkles, ornamental texture, checkerboard, or extra icons.
 
 </details>
+
+
+## 2026-11-29 发布新图标测试包
+
+[公开下载页](https://ixyzero.com/scrollcapture/) 的默认版本切换至 `5c93b07`。同页展示图标并增加 Finder 小尺寸、Dock、录屏授权及「预览」滚动回归的检查说明，沿用白底编号长图和已有分段下载。源站保存了上版首页，旧版下载文件保留。
+
+公网 `curl` 核对首页、图标、SHA-256 清单与发布输入一致，合成图、浏览器测试页和分段下载脚本均返回 HTTP 200。两个 ZIP 完整下载分别为 1,709,537 和 1,738,697 字节，SHA-256 与本地发布包一致。每包 7 个 Range 请求均返回 HTTP 206，重组逐字节一致。解压后 `codesign --verify --strict` 通过，内含新图标及干净源码标记 `5c93b07`。本轮验证网站交付，未重跑 App 的真机启动与采集。

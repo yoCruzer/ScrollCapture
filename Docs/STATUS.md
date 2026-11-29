@@ -2,7 +2,7 @@
 
 更新日期：2026-11-29（Asia/Shanghai）
 
-2026-11-29 新增图标测试构建 `5c93b07`，Apple 芯片和 Intel ZIP 均在 `build/icon-preview/`，最低 macOS 15.0。两种构建通过图标资源和签名核对。macOS 27 系统可读取新图标，Intel 外观待实机确认。原公开手动修复版的验收见下文。
+2026-11-29 新增图标测试构建 `5c93b07`，Apple 芯片和 Intel ZIP 均在 `build/icon-preview/`，最低 macOS 15.0。两种构建通过图标资源和签名核对。macOS 27 系统可读取新图标，Intel 外观待实机确认。公开下载页已切换至该构建，同页提供 Finder、Dock 图标检查及滚动回归 SOP。两个 ZIP 的公网完整下载、SHA-256、签名和分段重组均通过。[下载与测试](https://ixyzero.com/scrollcapture/)
 
 **READY_FOR_OWNER_DEVICE_GATE（手动修复版）**。Owner 在 M3 Pro 上报告「预览」滚动测试图始终 0 次拼接。本机使用旧交付 App 和系统「预览」复现白底长 PNG 首帧后即提示位移不唯一。实际滚动后长度仍冻结在 741 px、0 次拼接。对照的彩色纹理 PNG 可新增 156 px。旧候选结论已撤回。
 
@@ -13,7 +13,7 @@
 - 产品源码的 [独立 CI](https://github.com/yoCruzer/ScrollCapture/actions/runs/45724426824) 覆盖回归、构建和签名。
 - 新版真实系统「预览」已通过。Owner 为本机交付 App 重新授权后，以实际大小打开同一白底长图并框选 588×741。连续 13 次新增 73 px，GUI 保存 588×1690 PNG。独立复核在原图 (56,2618) 唯一匹配，3,974,880 个 RGBA 字节零差异，纵向偏一行的正负两个方向各有 1057 坏行。
 - 同一交付 App 的快滚检查先确认 814 px。跳到远处后边界冻结，超过两秒再次移动时暂停；回到旧位置继续，新增 73 px 后保存 588×887，逐字节比对原图一致。M3 Pro 上的原图和 Intel 实机仍待 Owner 复测，F06 自动未通过。操作见 [人工测试 SOP](OWNER_TEST_SOP.md)。
-- 公开测试下载页已更新至 `2ec9950`，同页提供双架构 ZIP、白底编号 PNG 和测试 SOP。两个 ZIP 已从公网完整下载并核对 SHA-256，分段重组与整包一致。[下载与测试](https://ixyzero.com/scrollcapture/)
+- 2026-11-26 首次发布 `2ec9950` 到公开下载页，同页提供双架构 ZIP、白底编号 PNG 和测试 SOP。两个 ZIP 已从公网完整下载并核对 SHA-256，分段重组与整包一致。[下载与测试](https://ixyzero.com/scrollcapture/)
 
 ## 2026-11-22 历史手动候选
 
