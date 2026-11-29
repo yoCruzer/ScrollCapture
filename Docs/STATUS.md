@@ -1,6 +1,8 @@
 # 当前状态
 
-更新日期：2026-11-26（Asia/Shanghai）
+更新日期：2026-11-29（Asia/Shanghai）
+
+2026-11-29 新增图标测试构建 `5c93b07`，Apple 芯片和 Intel ZIP 均在 `build/icon-preview/`，最低 macOS 15.0。两种构建通过图标资源和签名核对。macOS 27 系统可读取新图标，Intel 外观待实机确认。原公开手动修复版的验收见下文。
 
 **READY_FOR_OWNER_DEVICE_GATE（手动修复版）**。Owner 在 M3 Pro 上报告「预览」滚动测试图始终 0 次拼接。本机使用旧交付 App 和系统「预览」复现白底长 PNG 首帧后即提示位移不唯一。实际滚动后长度仍冻结在 741 px、0 次拼接。对照的彩色纹理 PNG 可新增 156 px。旧候选结论已撤回。
 

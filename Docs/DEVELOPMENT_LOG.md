@@ -115,3 +115,17 @@ Owner 重新授权并经系统重新启动同一 clean App 后，真实系统「
 在 [ixyzero.com/scrollcapture/](https://ixyzero.com/scrollcapture/) 发布原样的 `2ec9950` arm64 / x86_64 ZIP、SHA-256 清单和合成白底编号 PNG。页面包含安装与录屏授权、「预览」首屏回归、缺口暂停与回滚补采、保存和反馈步骤。沿用原有直接下载与分段下载入口。此次部署仅替换 ScrollCapture 首页并添加四个版本化静态文件，旧首页已在源站备份。
 
 在本机通过公网 `curl` 验证首页、校验清单和 PNG 与发布输入逐字节一致。两份 ZIP 各一次完整下载 HTTP 200，349772 / 378926 字节，SHA-256 与构建一致。每份 ZIP 的两次 Range 请求均返回 HTTP 206 和预期 Content-Range，重组与完整 ZIP 一致。发布输入解压后验证 `codesign --verify --strict` 和构建标记。此轮仅发布站点文件，未重新运行产品回归或跨设备安装。
+
+
+## 2026-11-29 macOS App 图标
+
+产品 `5c93b07dad54306e8a41c4301e721ade256bc7a7`。内置 ImageGen 生成 1254×1254 透明 PNG 原稿。用 `sips` 和 `iconutil` 打包 16–1024 px 表示，检查 16 / 32 px，并由独立 reviewer 复核 plist 引用、资源和打包顺序。本机 macOS 27.0.1 的 `NSWorkspace.icon(forFile:)` 已返回带新图案的系统图标，系统为该图标加了浅色外框。
+
+在干净隔离 checkout 执行 `bash Scripts/build-app.sh` 和 `bash Scripts/build-app.sh intel`。两包图标资源及 plist 一致，解压后 `codesign --verify --strict` 通过，最低版本均为 macOS 15.0。仅涉及外观资源和构建复制步骤，未重跑采集回归，Intel 真机未测。
+
+<details>
+<summary>ImageGen 提示词</summary>
+
+> Use case: logo-brand. Create one original production macOS Dock app icon for ScrollCapture, a utility that stitches vertical scrolling screenshots. A precisely centered deep midnight-indigo rounded squircle tile, satin enamel with a gentle violet glow near the top left and subtle dark edges. On the tile place one bold, tall silver-white capture strip, like three stacked viewport segments fused into a single long image, with one or two thick luminous periwinkle seam bars, and two small, clear cyan capture-corner accents diagonally outside the strip. Intentional visual hierarchy, generous negative space, crisp engineered edges, subtle frosted depth, clean straight front-on geometry, calm premium editorial tone. It should read as one simple emblem even at 32px. Square 1:1 canvas, centered approximately 82% tile footprint, true transparent alpha in all space outside the tile, no external drop shadow. Deliver only the finished standalone icon. No text, logos, camera lens, perspective, surrounding mockup, display frame, sparkles, ornamental texture, checkerboard, or extra icons.
+
+</details>
