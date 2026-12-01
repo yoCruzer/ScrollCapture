@@ -35,6 +35,13 @@ struct AccessibleScrollBar: @unchecked Sendable {
         return CGRect(origin: origin, size: dimensions)
     }
 
+    static func supportsRange(minimum: Double?, maximum: Double?, value: Double, safari: Bool) -> Bool {
+        guard minimum == 0, value.isFinite, (0...1).contains(value) else { return false }
+        // Safari exposes a normalized position, but both range attributes read
+        // as zero. A positive current position distinguishes it from an empty bar.
+        return maximum == 1 || (safari && maximum == 0 && value > 0)
+    }
+
     static func resolve(_ point: CGPoint, pid: pid_t, bounds: CGRect) async -> Self? {
         await Task.detached(priority: .userInitiated) { underPointer(point, pid: pid, bounds: bounds) }.value
     }
@@ -55,10 +62,10 @@ struct AccessibleScrollBar: @unchecked Sendable {
                 guard let window = related(current, kAXWindowAttribute), windowBounds(window) == bounds,
                       let bar = related(current, kAXVerticalScrollBarAttribute),
                       attribute(bar, kAXRoleAttribute) as? String == kAXScrollBarRole,
-                      (attribute(bar, kAXMinValueAttribute) as? NSNumber)?.doubleValue == 0,
-                      (attribute(bar, kAXMaxValueAttribute) as? NSNumber)?.doubleValue == 1,
                       let value = (attribute(bar, kAXValueAttribute) as? NSNumber)?.doubleValue,
-                      value.isFinite, (0...1).contains(value) else { return nil }
+                      supportsRange(minimum: (attribute(bar, kAXMinValueAttribute) as? NSNumber)?.doubleValue,
+                                    maximum: (attribute(bar, kAXMaxValueAttribute) as? NSNumber)?.doubleValue,
+                                    value: value, safari: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Safari") else { return nil }
                 var windowPID: pid_t = 0, barPID: pid_t = 0
                 guard AXUIElementGetPid(window, &windowPID) == .success, windowPID == pid,
                       AXUIElementGetPid(bar, &barPID) == .success, barPID == pid,

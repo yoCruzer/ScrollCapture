@@ -147,7 +147,7 @@ struct MainView: View {
             Button(model.paused ? "继续采集" : "暂停采集") { model.togglePause() }.disabled(model.gateRunning || model.streamEnded)
             Divider()
             Text("自动滚动 · 实验功能").font(.callout.weight(.semibold))
-            Text("尚未通过实际自动采集验收。建议使用手动滚动；尝试自动前需手动完成 3 次拼接。")
+            Text("先手动完成 3 次拼接，再开启自动滚动。鼠标需停在选区内，每一步都要等画面确认。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Menu("自动滚动选项") {
                 Button("开始自动滚动") { model.startAutomatic() }.disabled(model.automatic || model.paused || model.unresolved || model.seams < 3 || model.gateRunning)
@@ -326,7 +326,7 @@ struct MainView: View {
             Text("向上滚回已经截到的内容，再点继续。无法恢复时，完成并保存已确认的局部结果。")
             Text("固定导航栏请排除在选区外。整屏重复或滚动太快可能无法可靠拼接；结束采集不代表已经到达文档底部。")
                 .foregroundStyle(.secondary)
-            Text("自动滚动仍是实验功能，尚未通过实际自动采集验收。")
+            Text("自动滚动期间，点击、按键或手动滚轮都可接管。没有确认新增内容时，会切回手动。")
                 .font(.caption).foregroundStyle(.secondary)
         }.font(.callout).padding(22).frame(width: 350)
     }

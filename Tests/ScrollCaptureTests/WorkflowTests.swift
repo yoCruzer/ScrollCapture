@@ -6,6 +6,17 @@ import CaptureCore
 
 @MainActor
 final class WorkflowTests: XCTestCase {
+    func testSafariScrollBarWithZeroRangeRequiresPositiveNormalizedPosition() {
+        XCTAssertTrue(AccessibleScrollBar.supportsRange(minimum: 0, maximum: 0, value: 0.09878479, safari: true))
+        XCTAssertTrue(AccessibleScrollBar.supportsRange(minimum: 0, maximum: 1, value: 0, safari: false))
+        for position in [0, -0.1, 1.01, Double.nan] {
+            XCTAssertFalse(AccessibleScrollBar.supportsRange(minimum: 0, maximum: 0, value: position, safari: true))
+        }
+        XCTAssertFalse(AccessibleScrollBar.supportsRange(minimum: 0, maximum: 0, value: 0.1, safari: false))
+        XCTAssertFalse(AccessibleScrollBar.supportsRange(minimum: nil, maximum: 0, value: 0.1, safari: true))
+        XCTAssertFalse(AccessibleScrollBar.supportsRange(minimum: 0, maximum: nil, value: 0.1, safari: true))
+    }
+
     private func sample() throws -> Raster {
         let bytes = (0..<8).flatMap { row in (0..<10).flatMap { column in
             [UInt8(row), UInt8(column), UInt8(127), UInt8(255)]
