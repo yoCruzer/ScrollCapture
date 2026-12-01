@@ -31,7 +31,7 @@ struct MainView: View {
             Text("尚未保存的内容将被清除。你可以先保存或复制，再开始下一张。")
         }
         .task {
-            if model.windows.isEmpty, !model.running, !model.hasResult, !CommandLine.arguments.contains("--verify-native-fixture"), CGPreflightScreenCaptureAccess() { await model.refresh() }
+            if model.windows.isEmpty, !model.running, !model.hasResult, !ScrollCaptureApp.verifyingFixture, CGPreflightScreenCaptureAccess() { await model.refresh() }
         }
         .onChange(of: model.selecting) { if model.selecting { actualSize = false; showCrop = false } }
     }

@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct ScrollCaptureApp: App {
+    static let automaticFixture = CommandLine.arguments.contains("--verify-native-automatic")
+    static let verifyingFixture = automaticFixture || CommandLine.arguments.contains("--verify-native-fixture")
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
     var body: some Scene {
@@ -10,8 +12,8 @@ struct ScrollCaptureApp: App {
             MainView(model: model).frame(minWidth: 900, minHeight: 640)
                 .onAppear { delegate.model = model; model.configureShortcut() }
                 .task {
-                    if CommandLine.arguments.contains("--verify-native-fixture") {
-                        let passed = await model.nativeGate()
+                    if Self.verifyingFixture {
+                        let passed = await model.nativeGate(verifyAutomatic: Self.automaticFixture)
                         print(model.status)
                         await model.shutdown()
                         exit(passed ? EXIT_SUCCESS : EXIT_FAILURE)

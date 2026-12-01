@@ -51,7 +51,7 @@ struct HUDView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(model.status).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    if let notice = model.automaticNotice {
+                    if let notice = model.automaticNotice, notice != model.status {
                         Text(notice).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)

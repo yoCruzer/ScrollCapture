@@ -4,7 +4,7 @@ import CryptoKit
 
 extension AppModel {
     /// Production stream/coordinator/ledger; independent full-document NSView rendering oracle.
-    @discardableResult func nativeGate() async -> Bool {
+    @discardableResult func nativeGate(verifyAutomatic: Bool = false) async -> Bool {
         guard !busy, !running, !gateRunning else { return false }
         cancel()
         let token = UUID(); gateID = token; gateRunning = true
@@ -14,6 +14,18 @@ extension AppModel {
         do {
             let host = FixtureHost.shared; host.show()
             guard let window = host.window, let scroll = host.scroll, let oracleImage = host.reference else { throw CaptureError.invalidImage }
+            if verifyAutomatic {
+                // Only the synthetic window moves. The production driver always
+                // validates the physical pointer, active process and window order.
+                let mouse = NSEvent.mouseLocation
+                if let screen = NSScreen.screens.first(where: { $0.visibleFrame.contains(mouse) }) {
+                    let bounds = screen.visibleFrame
+                    let x = max(bounds.minX, min(mouse.x - window.frame.width/2, bounds.maxX-window.frame.width))
+                    let y = max(bounds.minY, min(mouse.y - window.frame.height/2, bounds.maxY-window.frame.height))
+                    window.setFrameOrigin(CGPoint(x:x,y:y))
+                }
+                window.makeKeyAndOrderFront(nil)
+            }
             scroll.contentView.scroll(to:.zero); scroll.reflectScrolledClipView(scroll.contentView)
             var content = try await ScreenSource.windows()
             for _ in 0..<10 where !content.contains(where: { $0.windowID == UInt32(window.windowNumber) }) {
@@ -48,6 +60,22 @@ extension AppModel {
                 guard !paused, running else { throw CaptureError.noOverlap }
                 positions.append(Double(scroll.contentView.bounds.minY))
             }
+            let manualSeams = seams
+            if verifyAutomatic {
+                startAutomatic(fromNativeFixture: true)
+                guard automatic else { throw FixtureFailure(automaticNotice ?? status) }
+                try await gateWait(token, polls: 120) { !self.automatic || self.automaticSteps.posted > 0 }
+                try await gateWait(token, polls: 200) { !self.automatic || self.automaticSteps.verified >= 5 }
+                guard automatic, self.automaticSteps.verified >= 5 else { throw FixtureFailure(automaticNotice ?? status) }
+                stopAutomatic()
+                let postedAtStop = automaticSteps.posted
+                try await Task.sleep(for: .milliseconds(500))
+                let stoppedY = scroll.contentView.bounds.minY
+                try await Task.sleep(for: .seconds(1))
+                try gateCheck(token)
+                guard automaticSteps.posted == postedAtStop, scroll.contentView.bounds.minY == stoppedY, stoppedY > 600 else { throw FixtureFailure("自动输入停止后位置不稳定") }
+                positions.append(stoppedY)
+            }
             try gateCheck(token)
             await finish(fromGate:true)
             try gateCheck(token)
@@ -55,7 +83,7 @@ extension AppModel {
             try gateCheck(token)
             let result = try await engine.read(y:0,height:size.height)
             try gateCheck(token)
-            let expectedRect = CGRect(x:16*scale,y:16*scale,width:selectedRegion.width,height:selectedRegion.height+600*scale)
+            let expectedRect = CGRect(x:16*scale,y:16*scale,width:selectedRegion.width,height:selectedRegion.height+(positions.last! - positions[0])*scale)
             guard let expectedCG = oracleImage.cropping(to:expectedRect) else { throw CaptureError.invalidImage }
             let expected = try Raster(image:expectedCG)
             var maximum = 0, different = 0, sum: Int64 = 0
@@ -71,7 +99,7 @@ extension AppModel {
             let source = Bundle.main.url(forResource:"source-sha",withExtension:"txt").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? "unknown"
             let report: [String:Any] = ["case":"native-controlled-production-stream","passed":passed,"source":source,
                 "width":result.width,"height":result.height,"expectedWidth":expected.width,"expectedHeight":expected.height,
-                "seams":seams,"hostPositions":positions,"scale":scale,"maxChannelError":maximum,"channelsOver2":different,
+                "seams":seams,"automaticRequested":verifyAutomatic,"postedSteps": verifyAutomatic ? automaticSteps.posted : 0,"verifiedSteps": verifyAutomatic ? automaticSteps.verified : 0,"automaticSeams":seams-manualSeams,"hostPositions":positions,"scale":scale,"maxChannelError":maximum,"channelsOver2":different,
                 "meanChannelError":Double(sum)/Double(result.width*result.height*4),"oracle":"immutable source bitmap, known host scroll coordinates",
                 "actualSHA256":SHA256.hash(data:Data(result.bytes)).map { String(format:"%02x",$0) }.joined(),
                 "expectedSHA256":SHA256.hash(data:Data(expected.bytes)).map { String(format:"%02x",$0) }.joined()]
@@ -94,12 +122,17 @@ extension AppModel {
     private func gateCheck(_ token: UUID) throws {
         guard gateRunning, gateID == token else { throw CancellationError() }
     }
-    private func gateWait(_ token: UUID, _ predicate: () -> Bool) async throws {
-        for _ in 0..<100 {
+    private func gateWait(_ token: UUID, polls: Int = 100, _ predicate: () -> Bool) async throws {
+        for _ in 0..<polls {
             try gateCheck(token)
             if predicate() { return }
             try await Task.sleep(for:.milliseconds(100))
         }
         throw CaptureError.noOverlap
     }
+}
+
+private struct FixtureFailure: LocalizedError {
+    let errorDescription: String?
+    init(_ description: String) { errorDescription = description }
 }

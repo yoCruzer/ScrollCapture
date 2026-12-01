@@ -223,7 +223,7 @@ final class AppModel: ObservableObject {
                 FixtureHost.shared.window?.makeKeyAndOrderFront(nil)
             } else {
                 NSApp.windows.first(where: { $0.title == "ScrollCapture" })?.orderOut(nil)
-                if let pid = window.owningApplication?.processID, let target = NSRunningApplication(processIdentifier: pid) { NSApp.yieldActivation(to: target); target.activate() }
+                if let pid = window.owningApplication?.processID, let target = NSRunningApplication(processIdentifier: pid) { NSApp.yieldActivation(to: target); target.activate(from: .current, options: []) }
             }
             captureTask = Task { [weak self] in
                 guard let self else { return }
@@ -431,8 +431,13 @@ final class AppModel: ObservableObject {
             status = "已裁剪到 \(width)×\(range.count) px；\(unresolved ? "局部结果 / 未确认尾部" : "用户选择范围 / 未确认文档尾部")"
         } catch { if token == generation { status = error.localizedDescription } }
     }
-    func startAutomatic() {
-        guard running, !paused, !unresolved, !automatic, !gateRunning, seams >= 3, let activeWindow, let activeRegion else {
+    var automaticSteps: (posted: Int, verified: Int) { (scrollDriver.postedSteps, scrollDriver.verifiedSteps) }
+
+    func startAutomatic(fromNativeFixture: Bool = false) {
+        let fixtureOwnsWindow = fromNativeFixture && gateRunning && activeWindow?.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier &&
+            activeWindow?.windowID == FixtureHost.shared.window.map { UInt32($0.windowNumber) }
+        guard running, !paused, !unresolved, !automatic, !gateRunning || fixtureOwnsWindow,
+              seams >= 3, let activeWindow, let activeRegion else {
             automaticNotice = "先在当前正文手动完成至少 3 次拼接，再尝试自动滚动。"; return
         }
         guard ScrollDriver.permission() else {
@@ -443,13 +448,16 @@ final class AppModel: ObservableObject {
         if let pid = activeWindow.owningApplication?.processID, pid != ProcessInfo.processInfo.processIdentifier {
             NSApp.windows.first(where: { $0.title == "ScrollCapture" })?.orderOut(nil)
             let target = NSRunningApplication(processIdentifier: pid)
-            if let target { NSApp.yieldActivation(to: target); target.activate() }
+            if let target { NSApp.yieldActivation(to: target); target.activate(from: .current, options: []) }
         }
-        automatic = true; status = "3 秒后开始自动；把鼠标放进正文，保持目标窗口前台。任意滚轮/点击/按键可接管。"
-        automaticNotice = "请直接将鼠标移入所选正文。点击、按键或滚轮可随时接管。"
+        automatic = true; status = "正在准备自动滚动，请将鼠标移入所选正文。"
+        automaticNotice = "目标不在前台时，可单击正文空白处一次。10 秒内就绪后开始。"
         scrollDriver.start(window:activeWindow,region:activeRegion,scale:activeScale,progress:{ [weak self] in
             guard let self else { return (0,0,false) }
             return (self.confirmedHeight,self.acceptedAt,self.running && !self.paused && self.automatic && token == self.generation)
+        }, started: { [weak self] in
+            guard let self, token == self.generation else { return }
+            self.automaticNotice = "正在自动滚动。点击、按键或滚动即可接管。"
         },stopped:{ [weak self] reason in
             guard let self, token == self.generation else { return }
             self.automatic = false; self.automaticNotice = reason; self.status = reason

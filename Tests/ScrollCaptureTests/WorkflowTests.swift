@@ -167,6 +167,27 @@ final class CaptureInteractionTests: XCTestCase {
         XCTAssertEqual(model.previewPageCount, 1)
     }
 
+    func testAutomaticPreparationAllowsOneVerifiedFocusClickAndNoGraceAfterPosting() {
+        var foreground = AutomaticPreparation(now: 0, needsFocus: false)
+        XCTAssertFalse(foreground.consumeFocusClick(onTarget: true))
+        var activated = AutomaticPreparation(now: 0, needsFocus: true)
+        activated.observedForeground()
+        XCTAssertFalse(activated.consumeFocusClick(onTarget: true))
+        var preparation = AutomaticPreparation(now: 0, needsFocus: true)
+        XCTAssertEqual(preparation.decide(at: 2, safe: true, targetExists: true), .wait)
+        XCTAssertEqual(preparation.decide(at: 3, safe: false, targetExists: true), .wait)
+        XCTAssertFalse(preparation.consumeFocusClick(onTarget: false))
+        XCTAssertTrue(preparation.consumeFocusClick(onTarget: true))
+        XCTAssertFalse(preparation.consumeFocusClick(onTarget: true))
+        XCTAssertEqual(preparation.decide(at: 4, safe: true, targetExists: true), .proceed)
+        XCTAssertEqual(preparation.decide(at: 4, safe: false, targetExists: false), .stop)
+        XCTAssertEqual(preparation.decide(at: 10, safe: true, targetExists: true), .stop)
+        preparation.didPost()
+        XCTAssertFalse(preparation.consumeFocusClick(onTarget: true))
+        XCTAssertEqual(preparation.decide(at: 4.01, safe: false, targetExists: true), .stop)
+        XCTAssertEqual(preparation.decide(at: 20, safe: true, targetExists: true), .proceed)
+    }
+
     func testSelectedWindowMustStillMatchIdentityBoundsAndVisibility() {
         let bounds = CGRect(x: -100, y: 10, width: 512, height: 600)
         let entry: [String: Any] = [

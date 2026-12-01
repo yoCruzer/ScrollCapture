@@ -4,6 +4,11 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
     private var quitting = false
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let icon = NSImage(contentsOf: url) { NSApp.applicationIconImage = icon }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if quitting { return .terminateLater }
         guard let model else { return .terminateNow }

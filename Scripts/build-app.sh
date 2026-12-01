@@ -28,4 +28,7 @@ printf 'working_tree_dirty=%s\n' "$dirty" >> "$app/Contents/Resources/source-sha
 cp build/source-before.sha256 "$app/Contents/Resources/source-files.sha256"
 codesign --force --sign "${SCROLLCAPTURE_SIGN_IDENTITY:--}" --identifier com.yocruzer.ScrollCapture "$app"
 codesign --verify --strict "$app"
+# Updating only Contents leaves the outer directory unchanged. IconServices may
+# continue serving the generic icon of an earlier build at this exact path.
+touch "$app"
 printf '%s\n' "$app"
