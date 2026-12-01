@@ -6,7 +6,7 @@ import CaptureCore
 final class FixtureHost {
     static let shared = FixtureHost()
     var window: NSWindow?
-    var scroll: NSScrollView?
+    var scroll: FixtureScrollView?
     private(set) var reference: CGImage?
     func show() {
         if let window { window.makeKeyAndOrderFront(nil); return }
@@ -14,7 +14,7 @@ final class FixtureHost {
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.title = "ScrollCapture 合成验收窗口"
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 440))
+        let scroll = FixtureScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 440))
         scroll.hasVerticalScroller = false; scroll.drawsBackground = true
         let document = FixtureView(frame: NSRect(x: 0, y: 0, width: 520, height: 4400))
         // Rasterize the typography once at the target backing scale. Live and
@@ -29,6 +29,16 @@ final class FixtureHost {
         document.needsDisplay = true
         self.window = window; self.scroll = scroll
         window.makeKeyAndOrderFront(nil)
+    }
+}
+
+final class FixtureScrollView: NSScrollView {
+    private(set) var taggedScrollEvents = 0
+    override func scrollWheel(with event: NSEvent) {
+        if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == ScrollDriver.eventTag {
+            taggedScrollEvents += 1
+        }
+        super.scrollWheel(with: event)
     }
 }
 

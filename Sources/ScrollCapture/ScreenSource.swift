@@ -33,6 +33,18 @@ enum ScreenSource {
         return matches(entry, id: window.windowID, pid: pid, bounds: window.frame)
     }
 
+    // Accessibility window references expose bounds and PID but no public
+    // WindowServer ID. Reject indistinguishable same-process window geometry.
+    static func hasUniqueBounds(_ window: SCWindow) -> Bool {
+        guard let pid = window.owningApplication?.processID,
+              let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
+        let candidates = entries.filter { entry in
+            guard let id = entry[kCGWindowNumber as String] as? UInt32 else { return false }
+            return matches(entry, id: id, pid: pid, bounds: window.frame)
+        }
+        return candidates.count == 1 && candidates[0][kCGWindowNumber as String] as? UInt32 == window.windowID
+    }
+
     static func configuration(_ filter: SCContentFilter) -> SCStreamConfiguration {
         let c = SCStreamConfiguration()
         c.width = Int((filter.contentRect.width * CGFloat(filter.pointPixelScale)).rounded())

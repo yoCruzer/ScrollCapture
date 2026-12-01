@@ -84,6 +84,8 @@ final class ScrollDriver {
         task = Task { [weak self] in
             // User positions the pointer; the app never moves it.
             guard let self, token == self.id else { return }
+            var barStep = ScrollBarStep()
+            var activeBar: AXUIElement?
             var policy = AutoPolicy(now:CMClockGetTime(CMClockGetHostTimeClock()).seconds)
             while !Task.isCancelled, token == self.id {
                 let state = progress()
@@ -113,14 +115,55 @@ final class ScrollDriver {
                 case .wait: break
                 case .stop(let reason): self.stop(); stopped(reason + "；已切回手动。"); return
                 case .send:
-                    guard let cursor, let pid = window.owningApplication?.processID,
-                          let event = CGEvent(scrollWheelEvent2Source:nil, units:.pixel, wheelCount:1,
-                                              wheel1:-Int32(min(120,max(16,Int(region.height/scale/5)))),wheel2:0,wheel3:0)
-                    else { self.stop(); stopped("无法创建滚动输入，已切回手动。"); return }
-                    event.location = cursor
-                    event.setIntegerValueField(.eventSourceUserData,value:Self.eventTag)
-                    event.postToPid(pid)
-                    policy.didPost(at: CMClockGetTime(CMClockGetHostTimeClock()).seconds, height: state.height)
+                    guard let cursor, let pid = window.owningApplication?.processID else {
+                        self.stop(); stopped("无法确定滚动目标，已切回手动。"); return
+                    }
+                    // Dispatch to the verified scroll area when the app exposes
+                    // a writable bar. Avoid calling AX synchronously into ourselves.
+                    let bar = pid == ProcessInfo.processInfo.processIdentifier ? nil :
+                        await AccessibleScrollBar.resolve(cursor, pid: pid, bounds: window.frame)
+                    if let bar, !(await bar.stillUnderPointer(cursor)) {
+                        guard token == self.id, !Task.isCancelled else { return }
+                        self.stop(); stopped("滚动区域已更新，已切回手动。"); return
+                    }
+                    guard token == self.id, !Task.isCancelled else { return }
+                    let beforeInput = progress()
+                    let stillSafe = {
+                        let time = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+                        return preparation.decide(at: time, safe: true, targetExists: true) == .proceed &&
+                        policy.evaluate(now: time, height: beforeInput.height, acceptedAt: beforeInput.time, safeTarget: true) == .send &&
+                        beforeInput.valid && Self.permission() &&
+                        NSWorkspace.shared.frontmostApplication?.processIdentifier == pid &&
+                        CGEvent(source:nil)?.location == cursor && NSEvent.pressedMouseButtons == 0 &&
+                        NSEvent.modifierFlags.intersection([.control,.shift,.option,.command]).isEmpty &&
+                        Self.pointerFailure(window: window, region: region, scale: scale, cursor: cursor) == nil
+                    }
+                    guard stillSafe() else {
+                        self.stop(); stopped("输入前目标或鼠标已变化，已切回手动。"); return
+                    }
+                    let dispatched: Double
+                    if let activeBar, bar.map({ CFEqual($0.element, activeBar) }) != true {
+                        self.stop(); stopped("滚动区域已变化，已切回手动。"); return
+                    }
+                    if let bar {
+                        guard ScreenSource.hasUniqueBounds(window) else {
+                            self.stop(); stopped("同一应用有位置重合的窗口，已切回手动。"); return
+                        }
+                        let next = barStep.next(value: bar.value, height: beforeInput.height, viewport: Int(region.height))
+                        guard let time = bar.advance(to: next, stillSafe: stillSafe) else {
+                            self.stop(); stopped("滚动条无法继续推进，已切回手动。"); return
+                        }
+                        dispatched = time
+                        activeBar = bar.element
+                    } else {
+                        let step = Int32(min(120, max(16, Int(region.height/scale/5))))
+                        guard let event = Self.wheel(window: window, point: cursor, step: step) else {
+                            self.stop(); stopped("此区域缺少可定位的滚动控件，请继续手动滚动。"); return
+                        }
+                        event.postToPid(pid)
+                        dispatched = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+                    }
+                    policy.didPost(at: dispatched, height: beforeInput.height)
                     self.postedSteps = policy.steps
                     if preparation.phase != .scrolling { preparation.didPost(); started() }
                 }
@@ -128,6 +171,26 @@ final class ScrollDriver {
             }
         }
     }
+    private static func wheel(window: SCWindow, point: CGPoint, step: Int32) -> CGEvent? {
+        // A bare CG scroll event has windowNumber 0. Create a window-associated
+        // NSEvent using public APIs, preserving both its local and global point.
+        let local = CGPoint(x: point.x - window.frame.minX, y: window.frame.maxY - point.y)
+        guard let seed = NSEvent.mouseEvent(with: .mouseMoved, location: local, modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: Int(window.windowID),
+                                           context: nil, eventNumber: 0, clickCount: 0, pressure: 0),
+              let event = seed.cgEvent?.copy(), event.location == point,
+              let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -step, wheel2: 0, wheel3: 0) else { return nil }
+        event.type = .scrollWheel
+        for field: CGEventField in [.scrollWheelEventIsContinuous, .scrollWheelEventDeltaAxis1,
+                                    .scrollWheelEventPointDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1] {
+            event.setIntegerValueField(field, value: scroll.getIntegerValueField(field))
+        }
+        event.setIntegerValueField(.eventSourceUserData, value: Self.eventTag)
+        guard let decoded = NSEvent(cgEvent: event), decoded.windowNumber == Int(window.windowID),
+              decoded.locationInWindow == local, decoded.scrollingDeltaY < 0 else { return nil }
+        return event
+    }
+
     static func pointerFailure(window: SCWindow, region: CGRect, scale: CGFloat, cursor: CGPoint?) -> String? {
         guard window.owningApplication != nil else { return "目标应用不可用" }
         guard scale > 0, let cursor else { return "无法确定鼠标位置" }

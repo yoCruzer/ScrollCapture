@@ -60,7 +60,7 @@ extension AppModel {
                 guard !paused, running else { throw CaptureError.noOverlap }
                 positions.append(Double(scroll.contentView.bounds.minY))
             }
-            let manualSeams = seams
+            let manualSeams = seams, initialEvents = scroll.taggedScrollEvents
             if verifyAutomatic {
                 startAutomatic(fromNativeFixture: true)
                 guard automatic else { throw FixtureFailure(automaticNotice ?? status) }
@@ -73,7 +73,7 @@ extension AppModel {
                 let stoppedY = scroll.contentView.bounds.minY
                 try await Task.sleep(for: .seconds(1))
                 try gateCheck(token)
-                guard automaticSteps.posted == postedAtStop, scroll.contentView.bounds.minY == stoppedY, stoppedY > 600 else { throw FixtureFailure("自动输入停止后位置不稳定") }
+                guard automaticSteps.posted == postedAtStop, scroll.taggedScrollEvents - initialEvents >= 5, scroll.contentView.bounds.minY == stoppedY, stoppedY > 600 else { throw FixtureFailure("自动输入停止后位置不稳定") }
                 positions.append(stoppedY)
             }
             try gateCheck(token)
@@ -99,7 +99,7 @@ extension AppModel {
             let source = Bundle.main.url(forResource:"source-sha",withExtension:"txt").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? "unknown"
             let report: [String:Any] = ["case":"native-controlled-production-stream","passed":passed,"source":source,
                 "width":result.width,"height":result.height,"expectedWidth":expected.width,"expectedHeight":expected.height,
-                "seams":seams,"automaticRequested":verifyAutomatic,"postedSteps": verifyAutomatic ? automaticSteps.posted : 0,"verifiedSteps": verifyAutomatic ? automaticSteps.verified : 0,"automaticSeams":seams-manualSeams,"hostPositions":positions,"scale":scale,"maxChannelError":maximum,"channelsOver2":different,
+                "seams":seams,"automaticRequested":verifyAutomatic,"receivedScrollEvents":scroll.taggedScrollEvents - initialEvents,"postedSteps": verifyAutomatic ? automaticSteps.posted : 0,"verifiedSteps": verifyAutomatic ? automaticSteps.verified : 0,"automaticSeams":seams-manualSeams,"hostPositions":positions,"scale":scale,"maxChannelError":maximum,"channelsOver2":different,
                 "meanChannelError":Double(sum)/Double(result.width*result.height*4),"oracle":"immutable source bitmap, known host scroll coordinates",
                 "actualSHA256":SHA256.hash(data:Data(result.bytes)).map { String(format:"%02x",$0) }.joined(),
                 "expectedSHA256":SHA256.hash(data:Data(expected.bytes)).map { String(format:"%02x",$0) }.joined()]
@@ -109,7 +109,7 @@ extension AppModel {
         } catch {
             guard gateID == token else { return false }
             if let evidenceDirectory {
-                let failure: [String:Any] = ["case":"native-controlled-production-stream","passed":false,"error":error.localizedDescription,"confirmedHeight":confirmedHeight,"seams":seams]
+                let failure: [String:Any] = ["case":"native-controlled-production-stream","passed":false,"error":error.localizedDescription,"confirmedHeight":confirmedHeight,"seams":seams,"posted":automaticSteps.posted,"verified":automaticSteps.verified,"receivedScrollEvents":FixtureHost.shared.scroll?.taggedScrollEvents ?? 0,"syntheticOriginY":FixtureHost.shared.scroll?.contentView.bounds.minY ?? -1]
                 try? JSONSerialization.data(withJSONObject:failure,options:[.prettyPrinted,.sortedKeys]).write(to:evidenceDirectory.appendingPathComponent("failure.json"),options:.atomic)
             }
             if running { unresolved = true; await finish(fromGate:true) }

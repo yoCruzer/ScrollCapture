@@ -25,6 +25,22 @@ final class AutoPolicyTests: XCTestCase {
         XCTAssertEqual(policy.evaluate(now: 100.9, height: 430, acceptedAt: 100.1, safeTarget: true), .send)
     }
 
+    func testAXCanRenderBeforeSynchronousDeliveryReturns() {
+        var policy = AutoPolicy(now: 100)
+        policy.didPost(at: 100, height: 400)
+        XCTAssertFalse(policy.hasVerifiedProgress(height: 420, acceptedAt: 99.99))
+        XCTAssertTrue(policy.hasVerifiedProgress(height: 420, acceptedAt: 100.025))
+        XCTAssertEqual(policy.evaluate(now: 100.080, height: 420, acceptedAt: 100.025, safeTarget: true), .wait)
+    }
+
+    func testScrollbarUsesMeasuredDisplacementAndClampsTheRequestedValue() {
+        var step = ScrollBarStep()
+        XCTAssertEqual(step.next(value: 0.2, height: 400, viewport: 400), 0.203, accuracy: 0.000001)
+        XCTAssertEqual(step.next(value: 0.203, height: 430, viewport: 400), 0.211, accuracy: 0.000001)
+        XCTAssertEqual(step.next(value: 0.999, height: 520, viewport: 400), 1)
+        XCTAssertEqual(step.next(value: 1, height: 521, viewport: 400), 1)
+    }
+
     func testBoundedStepsAndDuration() {
         var p = AutoPolicy(now:0)
         for i in 0..<80 {
