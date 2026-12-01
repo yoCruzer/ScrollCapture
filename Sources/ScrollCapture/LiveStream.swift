@@ -6,6 +6,7 @@ import CaptureCore
 struct CapturedFrame: Sendable {
     let sequence: UInt64
     let raster: Raster
+    let fullSize: CGSize
     let time: Double
     let contentRect: CGRect
     let scale: Double
@@ -17,7 +18,16 @@ final class StreamReceiver: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     let continuation: AsyncThrowingStream<CapturedFrame, Error>.Continuation
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var sequence: UInt64 = 0
-    init(_ continuation: AsyncThrowingStream<CapturedFrame, Error>.Continuation) { self.continuation = continuation }
+    private let region: CGRect
+    init(_ continuation: AsyncThrowingStream<CapturedFrame, Error>.Continuation, region: CGRect) {
+        self.continuation = continuation
+        self.region = region
+    }
+    static func imageRect(for region: CGRect, extent: CGRect) throws -> CGRect {
+        guard region == region.integral, !region.isEmpty,
+              CGRect(origin: .zero, size: extent.size).contains(region) else { throw CaptureError.geometryChanged }
+        return CGRect(x: extent.minX + region.minX, y: extent.maxY - region.maxY, width: region.width, height: region.height)
+    }
     func stream(_ stream: SCStream, didStopWithError error: Error) { continuation.finish(throwing: error) }
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen else { return }
@@ -41,9 +51,9 @@ final class StreamReceiver: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                   let scale = info[.scaleFactor] as? Double, scale.isFinite, scale > 0,
                   let contentScale = info[.contentScale] as? Double, contentScale.isFinite, contentScale > 0 else { throw CaptureError.geometryChanged }
             let ci = CIImage(cvPixelBuffer: pixelBuffer)
-            guard let image = context.createCGImage(ci, from: ci.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) else { throw CaptureError.invalidImage }
+            guard let image = context.createCGImage(ci, from: try Self.imageRect(for: region, extent: ci.extent), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) else { throw CaptureError.invalidImage }
             sequence += 1
-            let frame = CapturedFrame(sequence:sequence,raster: try Raster(image: image), time: sampleBuffer.presentationTimeStamp.seconds, contentRect: rect, scale: scale,contentScale:contentScale)
+            let frame = CapturedFrame(sequence:sequence,raster: try Raster(image: image), fullSize: ci.extent.size, time: sampleBuffer.presentationTimeStamp.seconds, contentRect: rect, scale: scale,contentScale:contentScale)
             continuation.yield(frame)
         } catch { continuation.finish(throwing: error) }
     }
@@ -56,13 +66,13 @@ final class LiveStream {
     private let stream: SCStream
     private var startTask: Task<Void,Error>?
     private var stopTask: Task<Void,Never>?
-    init(window: SCWindow) throws {
+    init(window: SCWindow, region: CGRect) throws {
         let pair = AsyncThrowingStream<CapturedFrame, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        frames = pair.stream; receiver = StreamReceiver(pair.continuation)
+        frames = pair.stream; receiver = StreamReceiver(pair.continuation, region: region)
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = ScreenSource.configuration(filter)
-        guard config.width > 0, config.height > 0, config.width <= 16_384, config.height <= 16_384,
-              config.width*config.height <= 8_000_000 else { throw CaptureError.resourceLimit }
+        guard ScreenSource.windowFits(width: config.width, height: config.height) else { throw CaptureError.windowTooLarge }
+        guard region.width * region.height <= 8_000_000 else { throw CaptureError.regionTooLarge }
         stream = SCStream(filter: filter, configuration: config, delegate: receiver)
         try stream.addStreamOutput(receiver, type: .screen, sampleHandlerQueue: DispatchQueue(label: "com.yocruzer.ScrollCapture.frames"))
     }

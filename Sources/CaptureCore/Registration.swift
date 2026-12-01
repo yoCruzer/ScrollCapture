@@ -53,23 +53,32 @@ public enum Registration {
 
     public static func validate(_ a: Raster, y ay: Int, _ b: Raster, y by: Int, rows: Int) throws {
         guard a.width == b.width, rows > 0, ay >= 0, by >= 0, ay <= a.height, by <= b.height, rows <= a.height-ay, rows <= b.height-by else { throw CaptureError.geometryChanged }
-        var total: Int64 = 0, bad = 0
-        for row in 0..<rows {
-            var rowTotal = 0
-            for x in 0..<a.width {
-                let i = ((ay+row)*a.width+x)*4, j = ((by+row)*b.width+x)*4
-                // RGB is premultiplied. Black pixels can differ visibly by alpha alone.
-                guard a.bytes[i+3] == b.bytes[j+3] else { throw CaptureError.noOverlap }
-                for c in 0..<3 {
-                    let d = abs(Int(a.bytes[i+c])-Int(b.bytes[j+c])); rowTotal += d
-                    if d > 12 { bad += 1 }
+        let stride = a.width * 4
+        try a.bytes.withUnsafeBufferPointer { left in
+            try b.bytes.withUnsafeBufferPointer { right in
+                let first = left.baseAddress! + ay * stride
+                let second = right.baseAddress! + by * stride
+                if memcmp(first, second, rows * stride) == 0 { return }
+
+                var total: Int64 = 0, bad = 0
+                for row in 0..<rows {
+                    let lhs = first + row * stride, rhs = second + row * stride
+                    if memcmp(lhs, rhs, stride) == 0 { continue }
+                    var rowTotal = 0
+                    for i in Swift.stride(from: 0, to: stride, by: 4) {
+                        guard lhs[i+3] == rhs[i+3] else { throw CaptureError.noOverlap }
+                        for channel in 0..<3 {
+                            let delta = abs(Int(lhs[i+channel])-Int(rhs[i+channel]))
+                            rowTotal += delta
+                            if delta > 12 { bad += 1 }
+                        }
+                        if rowTotal > a.width * 9 { throw CaptureError.noOverlap }
+                    }
+                    total += Int64(rowTotal)
                 }
+                let count = a.width * rows * 3
+                guard Double(total)/Double(count) <= 1.5, Double(bad)/Double(count) <= 0.005 else { throw CaptureError.noOverlap }
             }
-            // Localized occlusion/layout changes cannot disappear into a large average.
-            guard Double(rowTotal)/Double(a.width*3) <= 3 else { throw CaptureError.noOverlap }
-            total += Int64(rowTotal)
         }
-        let count = a.width * rows * 3
-        guard Double(total)/Double(count) <= 1.5, Double(bad)/Double(count) <= 0.005 else { throw CaptureError.noOverlap }
     }
 }

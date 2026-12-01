@@ -41,47 +41,42 @@ final class ScrollDriver {
             while !Task.isCancelled, token == self.id {
                 let state = progress()
                 guard state.valid, Self.permission() else { self.stop(); stopped("自动控制已停止，请检查采集状态和辅助功能权限。"); return }
-                do {
-                    let targets = try await ScreenSource.windows()
-                    guard token == self.id, !Task.isCancelled else { return }
-                    let safe = Self.safeTarget(window:window,targets:targets,region:region,scale:scale)
-                    switch policy.evaluate(now:CMClockGetTime(CMClockGetHostTimeClock()).seconds,height:state.height,acceptedAt:state.time,safeTarget:safe) {
-                    case .wait: break
-                    case .stop(let reason): self.stop(); stopped("\(reason)；已切回手动。"); return
-                    case .send:
-                        guard progress().valid, token == self.id, Self.safeTarget(window:window,targets:targets,region:region,scale:scale),
-                              let pid = window.owningApplication?.processID,
-                              let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,
-                                                  wheel1:-Int32(min(120,max(16,Int(region.height/scale/5)))),wheel2:0,wheel3:0),
-                              let cursor = CGEvent(source:nil)?.location else { self.stop(); stopped("输入目标无法验证，已切回手动。"); return }
-                        event.location = cursor
-                        event.setIntegerValueField(.eventSourceUserData,value:Self.eventTag)
-                        event.postToPid(pid)
-                    }
-                } catch {
-                    guard token == self.id else { return }
-                    self.stop(); stopped("目标不可用，已切回手动。"); return }
+                let cursor = CGEvent(source: nil)?.location
+                let failure = Self.targetFailure(window: window, region: region, scale: scale, cursor: cursor)
+                if let failure {
+                    self.stop(); stopped(failure + "，已切回手动。"); return
+                }
+                switch policy.evaluate(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds,
+                                       height: state.height, acceptedAt: state.time, safeTarget: true) {
+                case .wait: break
+                case .stop(let reason): self.stop(); stopped(reason + "；已切回手动。"); return
+                case .send:
+                    guard let cursor, let pid = window.owningApplication?.processID,
+                          let event = CGEvent(scrollWheelEvent2Source:nil, units:.pixel, wheelCount:1,
+                                              wheel1:-Int32(min(120,max(16,Int(region.height/scale/5)))),wheel2:0,wheel3:0)
+                    else { self.stop(); stopped("无法创建滚动输入，已切回手动。"); return }
+                    event.location = cursor
+                    event.setIntegerValueField(.eventSourceUserData,value:Self.eventTag)
+                    event.postToPid(pid)
+                    policy.didPost(at: CMClockGetTime(CMClockGetHostTimeClock()).seconds, height: state.height)
+                }
                 do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
             }
         }
     }
-    static func safeTarget(window: SCWindow, targets: [SCWindow], region: CGRect, scale: CGFloat) -> Bool {
-        guard scale > 0, let pid = window.owningApplication?.processID,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let fresh = targets.first(where: { $0.windowID == window.windowID }), fresh.frame == window.frame,
-              fresh.owningApplication?.processID == pid,
-              let cursor = CGEvent(source:nil)?.location else { return false }
+    static func targetFailure(window: SCWindow, region: CGRect, scale: CGFloat, cursor: CGPoint?) -> String? {
+        guard let pid = window.owningApplication?.processID,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return "目标应用未处于前台" }
+        guard scale > 0, let cursor else { return "无法确定鼠标位置" }
         let rect = CGRect(x:window.frame.minX+region.minX/scale,y:window.frame.minY+region.minY/scale,width:region.width/scale,height:region.height/scale)
-        guard rect.insetBy(dx:2,dy:2).contains(cursor),
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else { return false }
-        // Window IDs, not titles: reject another window of the same process under the pointer.
+        guard rect.insetBy(dx:2,dy:2).contains(cursor) else { return "鼠标已离开所选正文" }
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else { return "无法读取窗口位置" }
         for info in list {
-            // Floating panels/menus above the target can intercept input too; do not skip layers.
             guard (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.01,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation:bounds), frame.contains(cursor) else { continue }
-            return (info[kCGWindowNumber as String] as? UInt32) == window.windowID
+            return ScreenSource.matches(info, id: window.windowID, pid: pid, bounds: window.frame) ? nil : "鼠标下的窗口已变化或被遮挡"
         }
-        return false
+        return "目标窗口已不可见"
     }
 }

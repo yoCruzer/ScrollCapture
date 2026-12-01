@@ -4,14 +4,34 @@ import SwiftUI
 @MainActor
 final class CaptureHUD {
     private var panel: NSPanel?
-    func show(model: AppModel) {
+    static func placement(in visible: CGRect, avoiding body: CGRect, size: CGSize) -> CGPoint {
+        let margin: CGFloat = 10
+        let left = visible.minX + margin, right = max(left, visible.maxX - size.width - margin)
+        let bottom = visible.minY + margin, top = max(bottom, visible.maxY - size.height - margin)
+        let corners = [CGPoint(x:right,y:top), CGPoint(x:left,y:top), CGPoint(x:right,y:bottom), CGPoint(x:left,y:bottom)]
+        return corners.min {
+            let a = CGRect(origin:$0,size:size).intersection(body), b = CGRect(origin:$1,size:size).intersection(body)
+            return (a.isNull ? 0 : a.width*a.height) < (b.isNull ? 0 : b.width*b.height)
+        } ?? .zero
+    }
+
+    func show(model: AppModel, target: CGRect, region: CGRect, scale: CGFloat) {
         close()
-        let panel = NSPanel(contentRect: NSRect(x: 30, y: 80, width: 420, height: 230),
+        let panel = NSPanel(contentRect: NSRect(x: 30, y: 80, width: 408, height: 156),
                             styleMask: [.nonactivatingPanel, .titled], backing: .buffered, defer: false)
         panel.title = "ScrollCapture · 滚动捕获"
         panel.level = .floating; panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: HUDView(model: model))
+        panel.isMovableByWindowBackground = true
+        if let mainTop = NSScreen.screens.first?.frame.maxY {
+            let body = CGRect(x:target.minX + region.minX/scale, y:mainTop-target.minY-region.maxY/scale,
+                              width:region.width/scale, height:region.height/scale)
+            if let screen = NSScreen.screens.max(by: {
+                let a = $0.frame.intersection(body), b = $1.frame.intersection(body)
+                return (a.isNull ? 0 : a.width*a.height) < (b.isNull ? 0 : b.width*b.height)
+            }) { panel.setFrameOrigin(Self.placement(in: screen.visibleFrame, avoiding: body, size: panel.frame.size)) }
+        }
         panel.orderFrontRegardless(); self.panel = panel
     }
     func close() { panel?.orderOut(nil); panel = nil }
@@ -30,8 +50,6 @@ struct HUDView: View {
             }.font(.callout.weight(.semibold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(model.paused ? (model.unresolved ? "向上滚回已截取的内容，再点继续；也可完成并保存局部结果。" : "已暂停。准备好后点继续，再缓慢向下滚动。") : (model.unresolved ? "已保留上次确认的位置。" : "在目标窗口正文内向下滚动。"))
-                        .font(.callout).fixedSize(horizontal: false, vertical: true)
                     Text(model.status).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if let notice = model.automaticNotice {
                         Text(notice).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -42,17 +60,18 @@ struct HUDView: View {
                 Button(model.paused ? "继续采集" : "暂停") { model.togglePause() }.disabled(model.gateRunning || model.streamEnded)
                 Button("完成并预览") { Task { await model.finish() } }.buttonStyle(.borderedProminent).disabled(model.gateRunning)
                 Spacer()
+                Menu("自动滚动") {
+                    Button("开始自动滚动（实验功能）") { model.startAutomatic() }
+                        .disabled(model.automatic || model.paused || model.unresolved || model.seams < 3 || model.gateRunning)
+                    Button("切回手动") { model.stopAutomatic() }
+                }.fixedSize()
                 Menu {
-                    Button(model.automatic ? "切回手动" : "尝试自动滚动（实验功能）") {
-                        if model.automatic { model.stopAutomatic(); model.automaticNotice = "已切回手动，可继续缓慢滚动。" }
-                        else { model.startAutomatic() }
-                    }.disabled(model.paused || model.seams < 3 || model.gateRunning)
                     Button("显示主窗口") { model.showMain() }
                     Divider()
                     Button("放弃本次截图…", role: .destructive) { confirmDiscard = true }.disabled(model.gateRunning)
                 } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("更多采集操作")
             }
-        }.frame(width: 388, height: 198).padding(16)
+        }.frame(width: 384, height: 132).padding(12)
             .alert("放弃本次截图？", isPresented: $confirmDiscard) {
                 Button("继续保留", role: .cancel) {}
                 Button("放弃截图", role: .destructive) { model.cancel() }

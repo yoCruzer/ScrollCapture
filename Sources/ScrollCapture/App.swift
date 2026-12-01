@@ -9,6 +9,14 @@ struct ScrollCaptureApp: App {
         Window("ScrollCapture", id: "main") {
             MainView(model: model).frame(minWidth: 900, minHeight: 640)
                 .onAppear { delegate.model = model; model.configureShortcut() }
+                .task {
+                    if CommandLine.arguments.contains("--verify-native-fixture") {
+                        let passed = await model.nativeGate()
+                        print(model.status)
+                        await model.shutdown()
+                        exit(passed ? EXIT_SUCCESS : EXIT_FAILURE)
+                    }
+                }
                 .onChange(of: model.shortcut) { model.configureShortcut() }
         }
         .defaultSize(width: 1060, height: 760)

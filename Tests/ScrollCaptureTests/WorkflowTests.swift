@@ -1,3 +1,5 @@
+import AppKit
+import CoreImage
 import XCTest
 import CaptureCore
 @testable import ScrollCapture
@@ -126,5 +128,80 @@ final class WorkflowTests: XCTestCase {
         XCTAssertFalse(model.canTrimResult)
         model.trimTop = Int.max
         XCTAssertFalse(model.canTrimResult)
+    }
+}
+
+@MainActor
+final class CaptureInteractionTests: XCTestCase {
+    func testGapExpiresWhileDisplayIsIdleAndCancelledTimerCannotPauseNextCapture() async throws {
+        let idle = AppModel(), recovered = AppModel()
+        idle.running = true; recovered.running = true
+        idle.handleFrameFailure(CaptureError.noOverlap)
+        recovered.handleFrameFailure(CaptureError.noOverlap)
+        let raster = try Raster(width: 1, height: 1, bytes: [0, 0, 0, 255])
+        let engine = try CaptureSession()
+        let coverage = try await engine.accept(raster)
+        recovered.showCoverage(coverage, frame: raster, time: 0)
+        try await Task.sleep(for: .milliseconds(2200))
+        XCTAssertTrue(idle.paused)
+        XCTAssertTrue(idle.unresolved)
+        XCTAssertFalse(recovered.paused)
+        XCTAssertFalse(recovered.unresolved)
+    }
+
+    func testDiscardProtectionTracksSelectionCaptureAndExport() throws {
+        let model = AppModel()
+        model.bitmap = try Raster(width: 1, height: 1, bytes: [1, 2, 3, 255])
+        model.selecting = true
+        XCTAssertFalse(model.needsDiscardConfirmation)
+        model.selecting = false
+        XCTAssertTrue(model.needsDiscardConfirmation)
+        model.bitmap = nil
+        model.running = true
+        XCTAssertTrue(model.needsDiscardConfirmation)
+        model.running = false
+        model.exporting = true
+        XCTAssertTrue(model.needsDiscardConfirmation)
+        model.exporting = false
+        XCTAssertFalse(model.needsDiscardConfirmation)
+        XCTAssertEqual(model.previewPageCount, 1)
+    }
+
+    func testSelectedWindowMustStillMatchIdentityBoundsAndVisibility() {
+        let bounds = CGRect(x: -100, y: 10, width: 512, height: 600)
+        let entry: [String: Any] = [
+            kCGWindowNumber as String: UInt32(4), kCGWindowOwnerPID as String: pid_t(12),
+            kCGWindowIsOnscreen as String: true, kCGWindowBounds as String: bounds.dictionaryRepresentation
+        ]
+        XCTAssertTrue(ScreenSource.matches(entry, id: 4, pid: 12, bounds: bounds))
+        XCTAssertFalse(ScreenSource.matches(entry, id: 3, pid: 12, bounds: bounds))
+        XCTAssertFalse(ScreenSource.matches(entry, id: 4, pid: 13, bounds: bounds))
+        XCTAssertFalse(ScreenSource.matches(entry, id: 4, pid: 12, bounds: bounds.offsetBy(dx: 1, dy: 0)))
+        var hidden = entry
+        hidden[kCGWindowIsOnscreen as String] = false
+        XCTAssertFalse(ScreenSource.matches(hidden, id: 4, pid: 12, bounds: bounds))
+    }
+
+    func testStreamCropUsesTopLeftPixelsAndPreservesAllFourChannels() throws {
+        let pixels = (0..<120).flatMap { [UInt8($0), UInt8(120-$0), UInt8(39), UInt8(255)] }
+        let source = try Raster(width: 10, height: 12, bytes: pixels)
+        let ci = CIImage(cgImage: try source.image()).transformed(by: .init(translationX: 40, y: -10))
+        let context = CIContext()
+        let region = CGRect(x: 3, y: 2, width: 5, height: 3)
+        let rect = try StreamReceiver.imageRect(for: region, extent: ci.extent)
+        let rendered = try XCTUnwrap(context.createCGImage(ci, from: rect, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)))
+        XCTAssertEqual(try Raster(image: rendered), try source.crop(x: 3, y: 2, width: 5, height: 3))
+        XCTAssertThrowsError(try StreamReceiver.imageRect(for: region.offsetBy(dx: -4, dy: 0), extent: ci.extent))
+        XCTAssertTrue(ScreenSource.windowFits(width: 5120, height: 2880))
+        XCTAssertFalse(ScreenSource.windowFits(width: Int.max, height: 2880))
+    }
+
+    func testHUDStaysOnTargetDisplayAndAvoidsBodyWhenSpaceExists() {
+        let screen = CGRect(x: -1440, y: 30, width: 1440, height: 850)
+        let body = CGRect(x: -800, y: 30, width: 800, height: 850)
+        let size = CGSize(width: 410, height: 190)
+        let panel = CGRect(origin: CaptureHUD.placement(in: screen, avoiding: body, size: size), size: size)
+        XCTAssertTrue(screen.contains(panel))
+        XCTAssertFalse(panel.intersects(body))
     }
 }

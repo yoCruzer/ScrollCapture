@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MainView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.displayScale) private var displayScale
     @State private var actualSize = false
     @State private var showSettings = false
     @State private var showHelp = false
@@ -29,6 +30,9 @@ struct MainView: View {
         } message: {
             Text("尚未保存的内容将被清除。你可以先保存或复制，再开始下一张。")
         }
+        .task {
+            if model.windows.isEmpty, !model.running, !model.hasResult, !CommandLine.arguments.contains("--verify-native-fixture"), CGPreflightScreenCaptureAccess() { await model.refresh() }
+        }
         .onChange(of: model.selecting) { if model.selecting { actualSize = false; showCrop = false } }
     }
 
@@ -37,10 +41,9 @@ struct MainView: View {
             Image(systemName: "viewfinder").font(.system(size: 23, weight: .medium)).foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 2) {
                 Text("ScrollCapture").font(.title3.weight(.semibold))
-                Text("把长内容，留在一张图里").font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button { if hasResult || model.bitmap != nil || model.running { confirmDiscard = true } else { reset() } } label: {
+            Button { if model.needsDiscardConfirmation { confirmDiscard = true } else { reset() } } label: {
                 Label("新建截图", systemImage: "plus")
             }.disabled(model.busy || model.gateRunning)
             Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
@@ -91,19 +94,6 @@ struct MainView: View {
     private var targetControls: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("截取哪个窗口？").font(.headline)
-            if !model.windows.isEmpty {
-                Picker("目标窗口", selection: Binding(get: { model.selected }, set: { model.selectWindow($0) })) {
-                    Text("请选择窗口").tag(UInt32(0))
-                    ForEach(model.windows, id: \.windowID) { window in
-                        Text("\(window.owningApplication?.applicationName ?? "App") · \(window.title ?? "未命名窗口")").tag(window.windowID)
-                    }
-                }.labelsHidden().disabled(model.busy)
-                    .accessibilityLabel("目标窗口")
-                Button { Task { await model.capture() } } label: {
-                    Label("预览并选择范围", systemImage: "arrow.right").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
-                    .disabled(model.selected == 0 || model.busy)
-            }
             Button(model.windows.isEmpty ? "选择窗口…" : "刷新窗口列表") { Task { await model.refresh() } }
                 .disabled(model.busy)
             Text("先打开目标内容，保持窗口可见。下一步可拖选要截取的范围。")
@@ -159,10 +149,10 @@ struct MainView: View {
             Text("自动滚动 · 实验功能").font(.callout.weight(.semibold))
             Text("尚未通过实际自动采集验收。建议使用手动滚动；尝试自动前需手动完成 3 次拼接。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button(model.automatic ? "切回手动" : "尝试自动滚动") {
-                if model.automatic { model.stopAutomatic(); model.automaticNotice = "已切回手动，可继续缓慢滚动。" }
-                else { model.startAutomatic() }
-            }.disabled(model.paused || model.seams < 3 || model.gateRunning)
+            Menu("自动滚动选项") {
+                Button("开始自动滚动") { model.startAutomatic() }.disabled(model.automatic || model.paused || model.unresolved || model.seams < 3 || model.gateRunning)
+                Button("切回手动") { model.stopAutomatic() }
+            }
             Button("放弃本次截图…", role: .destructive) { confirmDiscard = true }.disabled(model.gateRunning)
         }
     }
@@ -175,9 +165,10 @@ struct MainView: View {
             Button { model.beginSave() } label: {
                 Label(model.resultRequiresParts ? "保存全部分片…" : "保存 PNG…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).controlSize(.large).disabled(model.busy)
-            Button("复制完整结果") { Task { await model.copy() } }.disabled(model.busy || model.resultRequiresParts)
+            .keyboardShortcut("s", modifiers: .command)
+            Button("复制完整结果") { Task { await model.copy() } }.disabled(model.busy || !model.canCopyWhole)
             if model.resultRequiresParts {
-                Text("图片较长，将按顺序保存为多张无损 PNG；预览仅显示第一片。整图过大，无法复制。")
+                Text("可翻页检查整段内容。保存时会生成按顺序编号的 PNG 和分片清单。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if model.exporting { Button("取消导出") { model.cancelExport() } }
@@ -222,10 +213,10 @@ struct MainView: View {
                 RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .textBackgroundColor))
                 if let bitmap = model.bitmap {
                     if model.selecting {
-                        RegionPreview(raster: bitmap, region: $model.region).padding(16).disabled(model.busy || model.gateRunning)
-                    } else if let image = try? bitmap.image() {
+                        RegionPreview(raster: bitmap, image: model.previewImage, region: $model.region).padding(16).disabled(model.busy || model.gateRunning)
+                    } else if let image = model.previewImage {
                         if actualSize && hasResult {
-                            ScrollView([.horizontal, .vertical]) { Image(decorative: image, scale: 1).interpolation(.none) }.padding(16)
+                            ScrollView([.horizontal, .vertical]) { Image(decorative: image, scale: displayScale).interpolation(.none) }.padding(16)
                         } else {
                             GeometryReader { proxy in
                                 Image(decorative: image, scale: 1).resizable().scaledToFit()
@@ -233,7 +224,7 @@ struct MainView: View {
                             }.padding(16)
                         }
                     }
-                } else if hasResult { Text("预览暂时不可用，可从左侧保存已确认内容。") } else { welcome }
+                } else if hasResult { Text("预览暂时不可用，可从左侧保存已确认内容。") } else if model.running { ProgressView("正在等待目标画面") } else { welcome }
             }.overlay(RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.06)))
             if let bitmap = model.bitmap {
                 HStack {
@@ -246,6 +237,15 @@ struct MainView: View {
                     Spacer()
                     Text(model.selecting ? "拖动可重新框选" : model.running ? "完成后查看拼接结果" : "请检查首尾与内容衔接")
                 }.font(.caption).foregroundStyle(.secondary)
+            }
+            if hasResult && model.previewPageCount > 1 {
+                HStack {
+                    Button("上一片") { Task { await model.showPreviewPage(model.previewPage - 1) } }
+                        .disabled(model.busy || model.previewPage == 0)
+                    Text("第 \(model.previewPage + 1) / \(model.previewPageCount) 片").monospacedDigit()
+                    Button("下一片") { Task { await model.showPreviewPage(model.previewPage + 1) } }
+                        .disabled(model.busy || model.previewPage + 1 >= model.previewPageCount)
+                }
             }
             if let notice = model.automaticNotice {
                 Label(notice, systemImage: "info.circle").font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -260,18 +260,41 @@ struct MainView: View {
     }
 
     private var welcome: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "rectangle.on.rectangle.angled").font(.system(size: 46, weight: .light)).foregroundStyle(.tint)
-            Text("一张截图，或一整段内容").font(.title2.weight(.semibold))
-            Text("选好窗口后，拖选正文范围。\n截取当前画面，或慢慢滚动拼成长图。")
-                .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        Group {
             if model.windows.isEmpty {
-                Button("选择窗口…") { Task { await model.refresh() } }
-                    .buttonStyle(.borderedProminent).controlSize(.large).disabled(model.busy)
+                VStack(spacing: 16) {
+                    Image(systemName: "macwindow").font(.system(size: 42, weight: .light)).foregroundStyle(.tint)
+                    Text("选择要截取的窗口").font(.title2.weight(.semibold))
+                    Button(model.permissionNeeded ? "打开屏幕录制权限设置" : "查找可见窗口") {
+                        if model.permissionNeeded { model.openScreenRecordingSettings() } else { Task { await model.refresh() } }
+                    }.buttonStyle(.borderedProminent).controlSize(.large).disabled(model.busy)
+                }
             } else {
-                Label("从左侧选择要截取的窗口", systemImage: "arrow.left").font(.callout).foregroundStyle(.secondary)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(model.windows, id: \.windowID) { window in
+                            Button {
+                                model.selectWindow(window.windowID)
+                                Task { await model.capture() }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    if let pid = window.owningApplication?.processID, let icon = NSRunningApplication(processIdentifier: pid)?.icon {
+                                        Image(nsImage: icon).resizable().frame(width: 32, height: 32)
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(window.title.flatMap { $0.isEmpty ? nil : $0 } ?? "未命名窗口").lineLimit(1)
+                                        Text(window.owningApplication?.applicationName ?? "App").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                }.padding(10).contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(model.busy)
+                            Divider()
+                        }
+                    }.padding(12)
+                }
             }
-        }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var settingsContent: some View {
@@ -286,7 +309,7 @@ struct MainView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Button("打开合成测试窗口") { FixtureHost.shared.show(); showSettings = false }
                     Button("运行受控原生验收") { showSettings = false; Task { await model.nativeGate() } }
-                    Text("仅供开发检查；内置字体对照尚未通过严格像素验收。")
+                    Text("使用合成窗口采集五次滚动，逐像素对照原图。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(.top, 8)
             }.disabled(hasResult || model.bitmap != nil || model.busy || model.running || model.gateRunning)

@@ -9,7 +9,14 @@ final class AppModel: ObservableObject {
     @Published var windows: [SCWindow] = []
     @Published var selected: UInt32 = 0
     @Published var status = "选择一个非敏感窗口开始；所有图像仅在本机处理。"
-    @Published var bitmap: Raster?
+    @Published var bitmap: Raster? {
+        didSet { cachedPreview = nil }
+    }
+    private var cachedPreview: CGImage?
+    var previewImage: CGImage? {
+        if cachedPreview == nil { cachedPreview = try? bitmap?.image() }
+        return cachedPreview
+    }
     @Published var busy = false
     @Published var running = false
     @Published var paused = false
@@ -25,9 +32,12 @@ final class AppModel: ObservableObject {
     @Published var trimTop = 0
     @Published var trimBottom = 0
     @Published private(set) var sealedWidth = 0
+    @Published private(set) var resultDelivered = false
+    var needsDiscardConfirmation: Bool { running || exporting || (hasResult && !resultDelivered) }
     @Published var exporting = false
     @Published var gateRunning = false
     var gateID = UUID()
+    @Published private(set) var previewPage = 0
     private var exportRange: Range<Int>?
     private var exportTask: Task<Void,Never>?
     private(set) var snapshot: Raster?
@@ -49,7 +59,10 @@ final class AppModel: ObservableObject {
     private var lastTime = -Double.infinity
     private var resumeTime = -Double.infinity
     private var lastSequence: UInt64 = 0
-    private var overlapDeadline: Double?
+    private var recoveryTimer: Task<Void, Never>?
+    private var overlapDeadline: Double? {
+        didSet { if overlapDeadline == nil { recoveryTimer?.cancel(); recoveryTimer = nil } }
+    }
     private var metadata: (CGRect, Double, Double)?
     private var watchdog: Task<Void,Never>?
     @Published private(set) var streamEnded = false
@@ -57,8 +70,31 @@ final class AppModel: ObservableObject {
 
     var canStartScrolling: Bool { (region?.width ?? 0) >= 32 && (region?.height ?? 0) >= 64 }
     var resultHeight: Int { session == nil ? (bitmap?.height ?? 0) : (exportRange?.count ?? confirmedHeight) }
-    var hasResult: Bool { !running && !selecting && (bitmap != nil || sealedWidth > 0) }
-    var resultRequiresParts: Bool { resultHeight > Raster.outputRows(width: sealedWidth > 0 ? sealedWidth : bitmap?.width ?? 0) }
+    var hasResult: Bool { !running && !selecting && (session == nil ? bitmap != nil : sealedWidth > 0) }
+    var canCopyWhole: Bool { resultHeight <= Raster.outputRows(width: sealedWidth > 0 ? sealedWidth : bitmap?.width ?? 0) }
+    var resultRequiresParts: Bool { session != nil && resultHeight > Raster.outputRows(width: sealedWidth > 0 ? sealedWidth : bitmap?.width ?? 0) }
+    var previewPageCount: Int {
+        guard sealedWidth > 0, resultRequiresParts else { return 1 }
+        let rows = Raster.previewRows(width: sealedWidth, height: resultHeight)
+        return (resultHeight + rows - 1) / rows
+    }
+
+    func showPreviewPage(_ page: Int) async {
+        guard hasResult, !busy, let session, page >= 0, page < previewPageCount else { return }
+        let token = generation
+        let range = exportRange ?? 0..<confirmedHeight
+        let rows = Raster.previewRows(width: sealedWidth, height: range.count)
+        let start = range.lowerBound + page * rows
+        busy = true
+        defer { if token == generation { busy = false } }
+        do {
+            let image = try await session.read(y: start, height: min(rows, range.upperBound - start))
+            guard token == generation else { return }
+            bitmap = image
+            previewPage = page
+        } catch { if token == generation { status = error.localizedDescription } }
+    }
+
     var canTrimResult: Bool {
         bitmap != nil && trimTop >= 0 && trimBottom >= 0 && trimTop < resultHeight && trimBottom < resultHeight - trimTop && (trimTop > 0 || trimBottom > 0)
     }
@@ -82,7 +118,7 @@ final class AppModel: ObservableObject {
     func selectionChanged() {
         guard !running else { return }
         generation = UUID(); busy = false; snapshot = nil; snapshotWindow = nil; region = nil; selecting = false
-        sealedWidth = 0; bitmap = nil; unresolved = false; automaticNotice = nil
+        resultDelivered = false; sealedWidth = 0; previewPage = 0; bitmap = nil; unresolved = false; automaticNotice = nil
     }
     func selectWindow(_ id: UInt32, fromGate: Bool = false) { guard !busy, !running, !gateRunning || fromGate else { return }; selected = id; selectionChanged() }
     func configureShortcut() {
@@ -99,9 +135,9 @@ final class AppModel: ObservableObject {
         do {
             let result = try await ScreenSource.windows()
             guard token == generation else { return }
-            windows = result; permissionNeeded = false
-            if !result.contains(where: { $0.windowID == selected }) { selected = 0 }
-            status = result.isEmpty ? "没有找到可截取的窗口。请打开目标内容，再刷新列表。" : "从左侧选择窗口，再点“预览并选择范围”。"
+            windows = result.filter { $0.owningApplication?.processID != ProcessInfo.processInfo.processIdentifier || $0.windowID == FixtureHost.shared.window.map { UInt32($0.windowNumber) } }; permissionNeeded = false
+            if !windows.contains(where: { $0.windowID == selected }) { selected = 0 }
+            status = windows.isEmpty ? "没有找到可截取的窗口。请打开目标内容，再刷新列表。" : "点击要截取的窗口，预览后框选正文。"
         } catch {
             if token == generation {
                 permissionNeeded = !CGPreflightScreenCaptureAccess()
@@ -133,15 +169,21 @@ final class AppModel: ObservableObject {
     }
     func regionScreenshot() {
         guard !busy, !running, !gateRunning, let snapshot else { return }
-        do { bitmap = try cropped(snapshot,region:region); session = nil; selecting = false; status = "截图已就绪，检查画面后保存或复制。" }
+        do {
+            bitmap = try cropped(snapshot, region: region)
+            self.snapshot = nil; snapshotWindow = nil
+            resultDelivered = false; session = nil; selecting = false
+            status = "截图已就绪，检查画面后保存或复制。"
+        }
         catch { status = error.localizedDescription }
     }
     func start(fromGate: Bool = false) async {
-        guard !busy, !running, !gateRunning || fromGate, let snapshotWindow, let snapshot, snapshotWindow.windowID == selected else { return }
+        guard !busy, !running, selecting, !gateRunning || fromGate, let snapshotWindow, let snapshot, snapshotWindow.windowID == selected else { return }
         guard canStartScrolling, let frozenRegion = region else {
             status = "请框选至少 32 × 64 像素的正文，再开始滚动截图。"
             return
         }
+        let expectedSize = CGSize(width: snapshot.width, height: snapshot.height)
         let token = UUID(); generation = token; busy = true
         permit.invalidate(); permit = CommitPermit(); attempt += 1; recoveryAttempts = 0
         defer { if token == generation { busy = false } }
@@ -151,7 +193,7 @@ final class AppModel: ObservableObject {
             guard let owner = snapshotWindow.owningApplication?.processID,
                   let window = fresh.first(where: { $0.windowID == snapshotWindow.windowID }),
                   window.owningApplication?.processID == owner, window.frame == snapshotWindow.frame else { throw CaptureError.geometryChanged }
-            let engine = try CaptureSession(); let live = try LiveStream(window:window)
+            let engine = try CaptureSession(); let live = try LiveStream(window:window, region:frozenRegion)
             source = live; session = engine; resumeTime = -.infinity; lastTime = -Double.infinity; lastSequence = 0; metadata = nil; overlapDeadline = nil
             try await live.start()
             guard token == generation else { await live.stop(); return }
@@ -160,8 +202,9 @@ final class AppModel: ObservableObject {
             exportRange = nil; trimTop = 0; trimBottom = 0
             activeWindow = window; activeRegion = frozenRegion
             activeScale = CGFloat(snapshot.width)/window.frame.width
+            self.snapshot = nil; self.snapshotWindow = nil; bitmap = nil
             status = "将鼠标放在正文中缓慢向下滚动；当前范围由你结束，不推断文档到底。"
-            hud.show(model:self)
+            hud.show(model:self, target: window.frame, region: frozenRegion, scale: activeScale)
             watchdog?.cancel()
             watchdog = Task { [weak self] in
                 do { try await Task.sleep(for:.seconds(8)) } catch { return }
@@ -180,7 +223,7 @@ final class AppModel: ObservableObject {
                 FixtureHost.shared.window?.makeKeyAndOrderFront(nil)
             } else {
                 NSApp.windows.first(where: { $0.title == "ScrollCapture" })?.orderOut(nil)
-                if let pid = window.owningApplication?.processID { NSRunningApplication(processIdentifier:pid)?.activate() }
+                if let pid = window.owningApplication?.processID, let target = NSRunningApplication(processIdentifier: pid) { NSApp.yieldActivation(to: target); target.activate() }
             }
             captureTask = Task { [weak self] in
                 guard let self else { return }
@@ -206,16 +249,12 @@ final class AppModel: ObservableObject {
                         }
                         let frameAttempt = self.attempt, framePermit = self.permit
                         do {
-                            let targets = try await ScreenSource.windows()
-                            guard token == self.generation, !Task.isCancelled else { break }
-                            guard frameAttempt == self.attempt, !self.paused else { continue }
-                            guard let target = targets.first(where: { $0.windowID == window.windowID }), target.frame == window.frame,
-                                  target.owningApplication?.processID == window.owningApplication?.processID,
-                                  frame.raster.width == snapshot.width, frame.raster.height == snapshot.height else { throw CaptureError.geometryChanged }
+                            guard ScreenSource.isCurrent(window),
+                                  frame.fullSize == expectedSize else { throw CaptureError.geometryChanged }
                             if let metadata = self.metadata {
                                 guard metadata.0 == frame.contentRect, metadata.1 == frame.scale, metadata.2 == frame.contentScale else { throw CaptureError.geometryChanged }
                             } else { self.metadata = (frame.contentRect,frame.scale,frame.contentScale) }
-                            let cropped = try self.cropped(frame.raster,region:frozenRegion)
+                            let cropped = frame.raster
                             let deadline = self.overlapDeadline
                             let coverage = try await engine.accept(cropped,permit:framePermit, checkFreshness: {
                                 let commitTime = CMClockGetTime(CMClockGetHostTimeClock()).seconds
@@ -251,6 +290,7 @@ final class AppModel: ObservableObject {
     func canInspectFrame(at now: Double) -> Bool {
         guard !paused else { return false }
         if let overlapDeadline, now >= overlapDeadline {
+            permit.invalidate(); attempt += 1
             paused = true
             status = "未能及时找回唯一重叠，已暂停。请回滚到已截内容后继续。"
             return false
@@ -263,7 +303,15 @@ final class AppModel: ObservableObject {
         unresolved = true
         switch error as? CaptureError {
         case .ambiguous, .noOverlap:
-            if overlapDeadline == nil { overlapDeadline = now + 2 }
+            if overlapDeadline == nil {
+                overlapDeadline = now + 2
+                let token = generation, currentAttempt = attempt
+                recoveryTimer = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    guard let self, self.running, self.generation == token, self.attempt == currentAttempt else { return }
+                    _ = self.canInspectFrame(at: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+                }
+            }
             status = "当前重叠不确定，长度已冻结。请稍微回滚，正在尝试重新匹配。"
         default:
             paused = true
@@ -303,7 +351,7 @@ final class AppModel: ObservableObject {
         guard running, !gateRunning || fromGate, let session else { return }
         stopAutomatic()
         let token = UUID(); generation = token; running = false; busy = true
-        permit.invalidate(); watchdog?.cancel(); watchdog = nil
+        overlapDeadline = nil; permit.invalidate(); watchdog?.cancel(); watchdog = nil
         captureTask?.cancel(); captureTask = nil; hud.close()
         let oldSource = source
         await oldSource?.stop()
@@ -316,11 +364,11 @@ final class AppModel: ObservableObject {
             guard size.height > 0 else { throw CaptureError.invalidImage }
             seams = finalSeams
             if finalSeams == 0 { unresolved = true }
-            sealedWidth = size.width; confirmedHeight = size.height
+            resultDelivered = false; sealedWidth = size.width; previewPage = 0; confirmedHeight = size.height
             let preview = try await session.read(y:0,height:Raster.previewRows(width: size.width, height: size.height))
             guard token == generation else { return }
             bitmap = preview; selecting = false; confirmedHeight = size.height
-            status = "\(unresolved ? "局部结果 · 未确认尾部" : "连续采集 · 用户结束（未确认文档尾部）") · \(size.width) × \(size.height) px\(preview.height < size.height ? "；预览仅显示首片，保存包含全部分片" : "")"
+            status = "\(unresolved ? "局部结果 · 未确认尾部" : "连续采集 · 用户结束（未确认文档尾部）") · \(size.width) × \(size.height) px\(preview.height < size.height ? "；可翻页检查，保存包含全部分片" : "")"
             if finalSeams == 0 { status = "仅截到首屏（0 次拼接）。可保存首屏，或重新框选能滚动的正文。" }
             if limitReached { status = "达到 10 分钟上限。" + status }
         } catch { if token == generation { status = sealedWidth > 0 ? "预览读取失败，已确认的内容仍可尝试保存：" + error.localizedDescription : error.localizedDescription; bitmap = nil } }
@@ -333,11 +381,11 @@ final class AppModel: ObservableObject {
         exportTask?.cancel()
         stopAutomatic()
         generation = UUID(); captureTask?.cancel(); captureTask = nil
-        permit.invalidate(); watchdog?.cancel(); watchdog = nil
+        overlapDeadline = nil; permit.invalidate(); watchdog?.cancel(); watchdog = nil
         let oldSource = source, oldSession = session
         source = nil; session = nil; running = false; busy = false; paused = false; hud.close()
         bitmap = nil; snapshot = nil; snapshotWindow = nil; selecting = false
-        sealedWidth = 0; region = nil; unresolved = false; confirmedHeight = 0; seams = 0; exportRange = nil
+        resultDelivered = false; sealedWidth = 0; previewPage = 0; region = nil; unresolved = false; confirmedHeight = 0; seams = 0; exportRange = nil
         trimTop = 0; trimBottom = 0; automaticNotice = nil
         let cleanupStatus = "正在清理上一次截图；可以选择窗口开始下一张。"
         status = cleanupStatus
@@ -378,7 +426,7 @@ final class AppModel: ObservableObject {
             if let session { preview = try await session.read(y:range.lowerBound,height:Raster.previewRows(width: width, height: range.count)) }
             else { preview = try bitmap.crop(y:range.lowerBound,height:range.count) }
             guard token == generation else { return }
-            self.bitmap = preview; exportRange = session == nil ? nil : range
+            self.bitmap = preview; resultDelivered = false; previewPage = 0; exportRange = session == nil ? nil : range
             trimTop = 0; trimBottom = 0
             status = "已裁剪到 \(width)×\(range.count) px；\(unresolved ? "局部结果 / 未确认尾部" : "用户选择范围 / 未确认文档尾部")"
         } catch { if token == generation { status = error.localizedDescription } }
@@ -392,8 +440,13 @@ final class AppModel: ObservableObject {
             automaticNotice = "自动滚动需要辅助功能权限，请在系统设置中允许 ScrollCapture；也可继续手动滚动。"; return
         }
         let token = generation
+        if let pid = activeWindow.owningApplication?.processID, pid != ProcessInfo.processInfo.processIdentifier {
+            NSApp.windows.first(where: { $0.title == "ScrollCapture" })?.orderOut(nil)
+            let target = NSRunningApplication(processIdentifier: pid)
+            if let target { NSApp.yieldActivation(to: target); target.activate() }
+        }
         automatic = true; status = "3 秒后开始自动；把鼠标放进正文，保持目标窗口前台。任意滚轮/点击/按键可接管。"
-        automaticNotice = "正在尝试自动滚动：保持目标窗口在前台、鼠标位于正文。点击、按键或滚轮会切回手动。"
+        automaticNotice = "请直接将鼠标移入所选正文。点击、按键或滚轮可随时接管。"
         scrollDriver.start(window:activeWindow,region:activeRegion,scale:activeScale,progress:{ [weak self] in
             guard let self else { return (0,0,false) }
             return (self.confirmedHeight,self.acceptedAt,self.running && !self.paused && self.automatic && token == self.generation)
@@ -430,6 +483,7 @@ final class AppModel: ObservableObject {
                     let name = "ScrollCapture-\(UUID().uuidString.prefix(8))\(unresolved ? "-partial" : "")"
                     let url = try await session.exportParts(parent:parent,name:name,partial:unresolved,range:range)
                     guard token == generation else { return }
+                    resultDelivered = true
                     status = "全部分片已保存；manifest.json 标明顺序、像素范围与完整性。"
                     NSWorkspace.shared.activateFileViewerSelecting([url]); return
                 }
@@ -440,13 +494,23 @@ final class AppModel: ObservableObject {
             let panel = NSSavePanel(); panel.allowedContentTypes = [.png]; panel.nameFieldStringValue = unresolved ? "ScrollCapture-partial.png" : "ScrollCapture.png"
             guard panel.runModal() == .OK, let url = panel.url, token == generation else { return }
             try Task.checkCancellation()
-            try image.png().write(to:url,options:.atomic)
+            let data = try await encodePNG(image)
+            guard token == generation else { return }
+            try Task.checkCancellation()
+            try data.write(to:url,options:.atomic)
+            resultDelivered = true
             status = "已保存 PNG\(unresolved ? "（局部结果）" : "")"; NSWorkspace.shared.activateFileViewerSelecting([url])
         } catch is CancellationError { if token == generation { status = "导出已取消，结果保留，可重试。" } }
         catch { if token == generation { status = "保存失败，结果保留，可重试：\(error.localizedDescription)" } }
     }
+    private nonisolated func encodePNG(_ image: Raster) async throws -> Data {
+        try Task.checkCancellation()
+        return try image.png()
+    }
+
     func copy() async {
         guard !busy, hasResult, !gateRunning else { return }
+        guard canCopyWhole else { status = "整图超过剪贴板预算，请保存到文件。"; return }
         let token = generation; busy = true
         defer { if token == generation { busy = false } }
         do {
@@ -457,10 +521,13 @@ final class AppModel: ObservableObject {
                 guard range.count <= Raster.outputRows(width: size.width) else { status = "整图超过剪贴板预算，请保存有序分片；未复制。"; return }
                 image = try await session.read(y:range.lowerBound,height:range.count)
             } else if let bitmap { image = bitmap } else { throw CaptureError.invalidImage }
-            let png = try image.png()
+            let png = try await encodePNG(image)
             guard token == generation else { return }
             NSPasteboard.general.clearContents()
-            status = NSPasteboard.general.setData(png,forType:.png) ? "已复制完整结果\(unresolved ? "（局部范围）" : "")" : "复制失败，仍可保存"
+            if NSPasteboard.general.setData(png, forType: .png) {
+                resultDelivered = true
+                status = "已复制完整结果\(unresolved ? "（局部范围）" : "")"
+            } else { status = "复制失败，仍可保存" }
         } catch { if token == generation { status = error.localizedDescription } }
     }
 }
