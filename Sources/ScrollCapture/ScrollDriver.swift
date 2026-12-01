@@ -129,17 +129,16 @@ final class ScrollDriver {
         }
     }
     static func pointerFailure(window: SCWindow, region: CGRect, scale: CGFloat, cursor: CGPoint?) -> String? {
-        guard let pid = window.owningApplication?.processID else { return "目标应用不可用" }
+        guard window.owningApplication != nil else { return "目标应用不可用" }
         guard scale > 0, let cursor else { return "无法确定鼠标位置" }
         let rect = CGRect(x:window.frame.minX+region.minX/scale,y:window.frame.minY+region.minY/scale,width:region.width/scale,height:region.height/scale)
         guard rect.insetBy(dx:2,dy:2).contains(cursor) else { return "鼠标已离开所选正文" }
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else { return "无法读取窗口位置" }
-        for info in list {
-            guard (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.01,
-                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
-                  let frame = CGRect(dictionaryRepresentation:bounds), frame.contains(cursor) else { continue }
-            return ScreenSource.matches(info, id: window.windowID, pid: pid, bounds: window.frame) ? nil : "鼠标下的窗口已变化或被遮挡"
-        }
-        return "目标窗口已不可见"
+        guard let primary = NSScreen.screens.first, ScreenSource.isCurrent(window) else { return "目标窗口已变化或不可见" }
+        let point = NSPoint(x: cursor.x, y: primary.frame.maxY - cursor.y)
+        // Ask WindowServer which window would receive a mouse down at this
+        // exact point. A visible window's bounds alone include click-through overlays.
+        let receiver = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+        guard receiver == Int(window.windowID) else { return "鼠标下的窗口已变化或被遮挡" }
+        return nil
     }
 }
