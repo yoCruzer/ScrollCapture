@@ -20,7 +20,7 @@
 | `build/ScrollCapture-7cba445-arm64.zip` | `c124b647232671232f164f0cb3380f99aaf7b058a294840989abef576879d885` |
 | `build/ScrollCapture-7cba445-intel.zip` | `1abba550e918ff9c43c446c2a610e14581fb57ee4fcfd19c704a06616f65302a` |
 
-本机可直接打开 `build/ScrollCapture.app`。现有公开下载页提供下文 11 月 29 日的历史图标版。
+本机可直接打开 `build/ScrollCapture.app`。M3 Pro 和 Intel Mac 可直接使用[当前下载页及测试 SOP](https://ixyzero.com/scrollcapture/)。公网下载包已与本轮已测 ZIP 逐字节核对，解压签名、架构和源码身份通过。
 
 ## 2026-11-29 图标候选
 

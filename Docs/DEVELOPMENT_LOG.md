@@ -169,3 +169,9 @@ swiftc -O -parse-as-library Sources/CaptureCore/*.swift Tools/ReplayPreviewArtic
 - Safari 独立测试页报告自身 scrollY。从 504 手动滚至 1008，再自动到 2247（15 + 8 × 153 px）。显式切回手动、等待超过 3 秒，仍停在 2247。再手动滚至 2373 并通过系统保存面板导出。738 × 2663，14 个接缝，全图在独立原图 (11,525) 唯一匹配。另一轮指针离开正文，准备期结束后页面停在 y=2877，确认高度仍为 1298，浮窗回到手动。
 - 系统预览以实际大小显示白底段落原图。文件 SHA-256 为 `5814f6608885d3a57b746ad4a76737fed140b23d1620093a6f2a29674e730209`。首帧 763 px，每步新增 86 px，保存 615 × 1365，在原图 (34,2599) 唯一匹配。另确认滚动另一个同名窗口时，原选区的覆盖不增长。
 - 两张 GUI 导出均用独立脚本 `swift artifacts/preview-first-screen/locate.swift <导出PNG> <独立原图>` 检查全部 RGBA 字节。截图及系统诊断留在本机。运行图标与系统在该路径解析的图标一致，呈紫色卷轴。设备上的系统外框可能不同。
+
+## 2026-12-02 发布双架构设备测试包
+
+将刚完成验证的 0.2.0 build 2（产品源码 `7cba445`）原包发布至 [ScrollCapture 下载页](https://ixyzero.com/scrollcapture/)。在线 SOP 覆盖 M3 Pro 系统预览首屏、Intel 启动与重开、权限与 Dock 图标、快滚恢复、Safari 自动推进与手动接管。旧首页已在源站备份，既有下载与测试素材继续可用。
+
+公网完整下载分别为 1,787,738 字节（arm64）和 1,826,622 字节（x86_64），SHA-256 与 STATUS 中记录的原包相同。两包各用 7 个 HTTP 206 分段重组并对照原包。对公网包执行 `shasum -a 256 -c`、解压后执行 `codesign --verify --strict`、`lipo -archs` 和 `xcrun vtool -show-build`，核对 clean 源码标记和最低 macOS 15.0。浏览器可见两个架构的下载及分段入口，白底 PNG、Safari 测试页及校验清单均可取回。本次验证网站交付，Intel 真机体验待反馈。

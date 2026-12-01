@@ -1,6 +1,6 @@
 # ScrollCapture 人工真机测试 SOP
 
-更新日期为 2026-12-02，适用 0.2.0 build 2，源码 `7cba445`，最低 macOS 15。本轮使用随附的双架构测试包。公开下载页的 `5c93b07` 是上一版。
+更新日期为 2026-12-02，适用 0.2.0 build 2，源码 `7cba445`，最低 macOS 15。两台 Mac 均可从[公开下载页](https://ixyzero.com/scrollcapture/)直接取得对应芯片的测试包、白底编号图及本版在线 SOP。
 
 ## 检查 Finder 和 Dock 图标
 
