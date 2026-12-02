@@ -205,7 +205,7 @@ struct MainView: View {
                     Picker("预览缩放", selection: $actualSize) {
                         Text("适合窗口").tag(false)
                         Text("100%").tag(true)
-                    }.pickerStyle(.segmented).frame(width: 160)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
                 }
                 if model.busy { ProgressView().controlSize(.small).accessibilityLabel("正在处理") }
             }

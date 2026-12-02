@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
     }
     @Published var busy = false
     @Published var running = false
+    @Published var finishing = false
     @Published var paused = false
     @Published var selecting = false
     @Published var unresolved = false
@@ -33,7 +34,7 @@ final class AppModel: ObservableObject {
     @Published var trimBottom = 0
     @Published private(set) var sealedWidth = 0
     @Published private(set) var resultDelivered = false
-    var needsDiscardConfirmation: Bool { running || exporting || (hasResult && !resultDelivered) }
+    var needsDiscardConfirmation: Bool { running || finishing || exporting || (hasResult && !resultDelivered) }
     @Published var exporting = false
     @Published var gateRunning = false
     var gateID = UUID()
@@ -350,7 +351,7 @@ final class AppModel: ObservableObject {
     func finish(fromGate: Bool = false, limitReached: Bool = false) async {
         guard running, !gateRunning || fromGate, let session else { return }
         stopAutomatic()
-        let token = UUID(); generation = token; running = false; busy = true
+        let token = UUID(); generation = token; finishing = true; running = false; busy = true
         overlapDeadline = nil; permit.invalidate(); watchdog?.cancel(); watchdog = nil
         captureTask?.cancel(); captureTask = nil; hud.close()
         let oldSource = source
@@ -373,6 +374,7 @@ final class AppModel: ObservableObject {
             if limitReached { status = "达到 10 分钟上限。" + status }
         } catch { if token == generation { status = sealedWidth > 0 ? "预览读取失败，已确认的内容仍可尝试保存：" + error.localizedDescription : error.localizedDescription; bitmap = nil } }
         guard token == generation else { return }
+        finishing = false
         busy = false
         showMain()
     }
@@ -383,7 +385,7 @@ final class AppModel: ObservableObject {
         generation = UUID(); captureTask?.cancel(); captureTask = nil
         overlapDeadline = nil; permit.invalidate(); watchdog?.cancel(); watchdog = nil
         let oldSource = source, oldSession = session
-        source = nil; session = nil; running = false; busy = false; paused = false; hud.close()
+        source = nil; session = nil; running = false; finishing = false; busy = false; paused = false; hud.close()
         bitmap = nil; snapshot = nil; snapshotWindow = nil; selecting = false
         resultDelivered = false; sealedWidth = 0; previewPage = 0; region = nil; unresolved = false; confirmedHeight = 0; seams = 0; exportRange = nil
         trimTop = 0; trimBottom = 0; automaticNotice = nil

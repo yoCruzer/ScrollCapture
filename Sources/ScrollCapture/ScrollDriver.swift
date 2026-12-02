@@ -147,7 +147,7 @@ final class ScrollDriver {
                     }
                     if let bar {
                         guard ScreenSource.hasUniqueBounds(window) else {
-                            self.stop(); stopped("同一应用有位置重合的窗口，已切回手动。"); return
+                            self.stop(); stopped("同一应用有位置重合的窗口，已切回手动。要使用自动滚动，请移动或调整目标窗口大小后重新框选。"); return
                         }
                         let next = barStep.next(value: bar.value, height: beforeInput.height, viewport: Int(region.height))
                         guard let time = bar.advance(to: next, stillSafe: stillSafe) else {

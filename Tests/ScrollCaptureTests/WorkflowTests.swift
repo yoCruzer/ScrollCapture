@@ -178,6 +178,19 @@ final class CaptureInteractionTests: XCTestCase {
         XCTAssertEqual(model.previewPageCount, 1)
     }
 
+    func testQuitDuringFinalizationProtectsAnUndeliveredCapture() throws {
+        let model = AppModel()
+        model.busy = true
+        XCTAssertFalse(model.needsDiscardConfirmation, "A window-list refresh holds no capture")
+        model.finishing = true
+        XCTAssertFalse(model.hasResult)
+        XCTAssertTrue(model.needsDiscardConfirmation)
+        model.bitmap = try Raster(width: 1, height: 1, bytes: [1, 2, 3, 255])
+        model.finishing = false
+        model.busy = false
+        XCTAssertTrue(model.needsDiscardConfirmation, "The resulting preview is still unsaved")
+    }
+
     func testAutomaticPreparationAllowsOneVerifiedFocusClickAndNoGraceAfterPosting() {
         var foreground = AutomaticPreparation(now: 0, needsFocus: false)
         XCTAssertFalse(foreground.consumeFocusClick(onTarget: true))
