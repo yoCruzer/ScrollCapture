@@ -37,6 +37,25 @@ final class FirstFrameTests: XCTestCase {
         return result
     }
 
+    func testNoFrameRetryHasItsOwnDeadlineAndManualPauseKeepsItsReason() async throws {
+        let model = AppModel(firstFrameWait: .milliseconds(50))
+        model.running = true
+        model.paused = true
+        model.togglePause()
+        model.togglePause()
+        let manualPause = model.status
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(model.status, manualPause)
+        for _ in 0..<2 {
+            model.togglePause()
+            XCTAssertFalse(model.paused)
+            for _ in 0..<50 where !model.paused { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(model.paused)
+            XCTAssertTrue(model.status.contains("等待首屏超时"))
+            XCTAssertEqual(model.confirmedHeight, 0)
+        }
+    }
+
     func testStartupNotificationsThenCompleteDeliverExactlyOneFirstFrame() async throws {
         let pair = AsyncThrowingStream<CapturedFrame, Error>.makeStream()
         let receiver = StreamReceiver(pair.continuation, region: CGRect(x: 0, y: 0, width: 32, height: 64))

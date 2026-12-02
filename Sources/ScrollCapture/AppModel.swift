@@ -67,6 +67,12 @@ final class AppModel: ObservableObject {
     }
     private var metadata: (CGRect, Double, Double)?
     private var watchdog: Task<Void,Never>?
+    private var firstFrameTimer: Task<Void, Never>?
+    private let firstFrameWait: Duration
+
+    init(firstFrameWait: Duration = .seconds(8)) {
+        self.firstFrameWait = firstFrameWait
+    }
     @Published private(set) var streamEnded = false
     private var recoveryAttempts = 0
 
@@ -207,17 +213,11 @@ final class AppModel: ObservableObject {
             self.snapshot = nil; self.snapshotWindow = nil; bitmap = nil
             status = "正在等待首屏，看到“已截首屏”后开始滚动。"
             hud.show(model:self, target: window.frame, region: frozenRegion, scale: activeScale)
+            waitForFirstFrame()
             watchdog?.cancel()
             watchdog = Task { [weak self] in
-                do { try await Task.sleep(for:.seconds(8)) } catch { return }
+                do { try await Task.sleep(for: .seconds(600)) } catch { return }
                 guard let self, token == self.generation, self.running else { return }
-                if self.confirmedHeight == 0 && !self.streamEnded {
-                    self.permit.invalidate(); self.attempt += 1
-                    self.paused = true; self.unresolved = true
-                    self.status = "8 秒内未收到有效帧，请检查权限/目标可见性，完成后重新开始。"
-                }
-                do { try await Task.sleep(for:.seconds(592)) } catch { return }
-                guard token == self.generation, self.running else { return }
                 self.unresolved = true
                 await self.finish(limitReached: true)
             }
@@ -292,6 +292,21 @@ final class AppModel: ObservableObject {
             await oldSource?.stop()
         }
     }
+    private func waitForFirstFrame() {
+        firstFrameTimer?.cancel()
+        let token = generation, currentAttempt = attempt, delay = firstFrameWait
+        firstFrameTimer = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, self.generation == token, self.attempt == currentAttempt,
+                  self.running, !self.paused, !self.streamEnded, self.confirmedHeight == 0 else { return }
+            self.permit.invalidate()
+            self.attempt += 1
+            self.paused = true
+            self.unresolved = true
+            self.status = "等待首屏超时。请确认目标窗口可见，再点“继续采集”重试。"
+        }
+    }
+
     func canInspectFrame(at now: Double) -> Bool {
         guard !paused else { return false }
         if let overlapDeadline, now >= overlapDeadline {
@@ -327,6 +342,7 @@ final class AppModel: ObservableObject {
     func showCoverage(_ coverage: Coverage, frame: Raster, time: Double) {
         guard !coverage.repeatedFrame else { return }
         overlapDeadline = nil
+        if confirmedHeight == 0 { firstFrameTimer?.cancel(); firstFrameTimer = nil }
         confirmedHeight = coverage.height
         seams = coverage.seams
         bitmap = frame
@@ -350,12 +366,18 @@ final class AppModel: ObservableObject {
             guard recoveryAttempts <= 32 else { status = "达到 32 次恢复上限，请完成并保存当前结果。"; return }
         }
         paused.toggle()
+        if confirmedHeight == 0 {
+            if paused { firstFrameTimer?.cancel() } else { waitForFirstFrame() }
+            status = paused ? "已暂停等待首屏。" : "正在重新等待首屏，看到“已截首屏”后开始滚动。"
+            return
+        }
         status = paused ? "已暂停；继续时仍须与已确认画面重叠。" : "请缓慢回滚到已确认内容；可靠匹配后自动恢复。"
     }
     func finish(fromGate: Bool = false, limitReached: Bool = false) async {
         guard running, !gateRunning || fromGate, let session else { return }
         stopAutomatic()
         let token = UUID(); generation = token; finishing = true; running = false; busy = true
+        firstFrameTimer?.cancel(); firstFrameTimer = nil
         overlapDeadline = nil; permit.invalidate(); watchdog?.cancel(); watchdog = nil
         captureTask?.cancel(); captureTask = nil; hud.close()
         let oldSource = source
@@ -387,6 +409,7 @@ final class AppModel: ObservableObject {
         exportTask?.cancel()
         stopAutomatic()
         generation = UUID(); captureTask?.cancel(); captureTask = nil
+        firstFrameTimer?.cancel(); firstFrameTimer = nil
         overlapDeadline = nil; permit.invalidate(); watchdog?.cancel(); watchdog = nil
         let oldSource = source, oldSession = session
         source = nil; session = nil; running = false; finishing = false; busy = false; paused = false; hud.close()
