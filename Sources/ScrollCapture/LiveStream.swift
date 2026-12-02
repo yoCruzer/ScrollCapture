@@ -5,6 +5,7 @@ import CaptureCore
 
 struct CapturedFrame: Sendable {
     let sequence: UInt64
+    let startupSuspensions: Int
     let raster: Raster
     let fullSize: CGSize
     let time: Double
@@ -18,6 +19,7 @@ final class StreamReceiver: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     let continuation: AsyncThrowingStream<CapturedFrame, Error>.Continuation
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var sequence: UInt64 = 0
+    private var startupSuspensions = 0
     private let region: CGRect
     init(_ continuation: AsyncThrowingStream<CapturedFrame, Error>.Continuation, region: CGRect) {
         self.continuation = continuation
@@ -31,11 +33,21 @@ final class StreamReceiver: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     func stream(_ stream: SCStream, didStopWithError error: Error) { continuation.finish(throwing: error) }
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen else { return }
+        receive(sampleBuffer)
+    }
+
+    func receive(_ sampleBuffer: CMSampleBuffer) {
         guard sampleBuffer.isValid,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               let info = attachments.first,
               let rawStatus = info[.status] as? Int, let status = SCFrameStatus(rawValue:rawStatus) else {
             continuation.finish(throwing: CaptureError.invalidImage); return
+        }
+        // WindowServer can suspend a newly ordered window for a compositor turn.
+        // Before a complete frame there is no confirmed coverage to interrupt.
+        if status == .suspended && sequence == 0 {
+            startupSuspensions += 1
+            return
         }
         if status == .idle || status == .started { return }
         guard status == .complete, let pixelBuffer = sampleBuffer.imageBuffer else {
@@ -52,8 +64,9 @@ final class StreamReceiver: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                   let contentScale = info[.contentScale] as? Double, contentScale.isFinite, contentScale > 0 else { throw CaptureError.geometryChanged }
             let ci = CIImage(cvPixelBuffer: pixelBuffer)
             guard let image = context.createCGImage(ci, from: try Self.imageRect(for: region, extent: ci.extent), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) else { throw CaptureError.invalidImage }
+            let raster = try Raster(image: image)
             sequence += 1
-            let frame = CapturedFrame(sequence:sequence,raster: try Raster(image: image), fullSize: ci.extent.size, time: sampleBuffer.presentationTimeStamp.seconds, contentRect: rect, scale: scale,contentScale:contentScale)
+            let frame = CapturedFrame(sequence: sequence, startupSuspensions: startupSuspensions, raster: raster, fullSize: ci.extent.size, time: sampleBuffer.presentationTimeStamp.seconds, contentRect: rect, scale: scale,contentScale:contentScale)
             continuation.yield(frame)
         } catch { continuation.finish(throwing: error) }
     }

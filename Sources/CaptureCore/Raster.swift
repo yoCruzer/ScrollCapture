@@ -4,11 +4,12 @@ import ImageIO
 import UniformTypeIdentifiers
 
 public enum CaptureError: Error, LocalizedError, Sendable {
-    case invalidImage, staleFrame, geometryChanged, ambiguous, noOverlap, resourceLimit, storage, windowTooLarge, regionTooLarge
+    case invalidImage, noFirstFrame, staleFrame, geometryChanged, ambiguous, noOverlap, resourceLimit, storage, windowTooLarge, regionTooLarge
     public var errorDescription: String? {
         switch self {
         case .windowTooLarge: "窗口超过 1677 万像素，请缩小目标窗口后重新预览"
         case .regionTooLarge: "所选正文超过 800 万像素，请缩小选区后再开始滚动"
+        case .noFirstFrame: "没有可保存的首屏。请保持目标窗口可见，重新开始截图。"
         case .invalidImage: "无法读取画面"
         case .staleFrame: "画面已过期，请回滚到已确认的内容再继续"
         case .geometryChanged: "窗口尺寸或显示比例变化，请结束当前结果并重新框选"

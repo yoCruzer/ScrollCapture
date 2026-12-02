@@ -38,7 +38,7 @@ extension AppModel {
             selectWindow(target.windowID,fromGate:true); windows = content
             await capture(fromGate:true)
             try gateCheck(token)
-            guard let snapshot else { throw CaptureError.invalidImage }
+            guard let snapshot else { throw FixtureFailure(status) }
             let scale = CGFloat(snapshot.width)/window.frame.width
             let top = (window.frame.height-scroll.frame.height)*scale
             region = CGRect(x:16*scale,y:top+16*scale,width:(scroll.frame.width-32)*scale,height:(scroll.frame.height-32)*scale).integral
@@ -47,11 +47,13 @@ extension AppModel {
                 .appendingPathComponent("artifacts/native-\(UUID().uuidString)",isDirectory:true)
             try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             evidenceDirectory = output
+            let startTime = ProcessInfo.processInfo.systemUptime
             await start(fromGate:true)
             try gateCheck(token)
-            guard let engine = session else { throw CaptureError.invalidImage }
+            guard let engine = session else { throw FixtureFailure(status) }
             try await gateWait(token) { self.confirmedHeight > 0 || self.paused }
-            guard !paused, running else { throw CaptureError.noOverlap }
+            guard confirmedHeight > 0, !paused, running else { throw FixtureFailure(status) }
+            let firstFrameMilliseconds = Int((ProcessInfo.processInfo.systemUptime - startTime) * 1000)
             var positions: [Double] = [Double(scroll.contentView.bounds.minY)]
             for step in 1...5 {
                 let before = seams
@@ -98,6 +100,7 @@ extension AppModel {
             try expected.png().write(to:output.appendingPathComponent("expected.png"),options:.atomic)
             let source = Bundle.main.url(forResource:"source-sha",withExtension:"txt").flatMap { try? String(contentsOf:$0,encoding:.utf8) } ?? "unknown"
             let report: [String:Any] = ["case":"native-controlled-production-stream","passed":passed,"source":source,
+                "startupSuspensions":startupSuspensions,"firstFrameObservedMs":firstFrameMilliseconds,
                 "width":result.width,"height":result.height,"expectedWidth":expected.width,"expectedHeight":expected.height,
                 "seams":seams,"automaticRequested":verifyAutomatic,"receivedScrollEvents":scroll.taggedScrollEvents - initialEvents,"postedSteps": verifyAutomatic ? automaticSteps.posted : 0,"verifiedSteps": verifyAutomatic ? automaticSteps.verified : 0,"automaticSeams":seams-manualSeams,"hostPositions":positions,"scale":scale,"maxChannelError":maximum,"channelsOver2":different,
                 "meanChannelError":Double(sum)/Double(result.width*result.height*4),"oracle":"immutable source bitmap, known host scroll coordinates",
@@ -108,13 +111,15 @@ extension AppModel {
             status = "受控原生验收 \(passed ? "通过" : "失败")：\(result.width)×\(result.height)，\(seams) 接缝；本地证据 \(output.lastPathComponent)"
         } catch {
             guard gateID == token else { return false }
+            let failureStatus = status
             if let evidenceDirectory {
-                let failure: [String:Any] = ["case":"native-controlled-production-stream","passed":false,"error":error.localizedDescription,"confirmedHeight":confirmedHeight,"seams":seams,"posted":automaticSteps.posted,"verified":automaticSteps.verified,"receivedScrollEvents":FixtureHost.shared.scroll?.taggedScrollEvents ?? 0,"syntheticOriginY":FixtureHost.shared.scroll?.contentView.bounds.minY ?? -1]
+                let failure: [String:Any] = ["case":"native-controlled-production-stream","passed":false,"error":error.localizedDescription,"captureStatus":failureStatus,"streamEnded":streamEnded,"confirmedHeight":confirmedHeight,"seams":seams,"posted":automaticSteps.posted,"verified":automaticSteps.verified,"receivedScrollEvents":FixtureHost.shared.scroll?.taggedScrollEvents ?? 0,"syntheticOriginY":FixtureHost.shared.scroll?.contentView.bounds.minY ?? -1]
                 try? JSONSerialization.data(withJSONObject:failure,options:[.prettyPrinted,.sortedKeys]).write(to:evidenceDirectory.appendingPathComponent("failure.json"),options:.atomic)
             }
             if running { unresolved = true; await finish(fromGate:true) }
             guard gateID == token, gateRunning else { return false }
-            status = "受控原生验收未通过：\(error.localizedDescription)；\(status)"
+            status = "受控原生验收未通过：\(error.localizedDescription)"
+            if failureStatus != error.localizedDescription { status += "；" + failureStatus }
         }
         showMain()
         return success

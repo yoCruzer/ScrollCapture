@@ -59,6 +59,7 @@ final class AppModel: ObservableObject {
     private let hotKey = HotKey()
     private var lastTime = -Double.infinity
     private var resumeTime = -Double.infinity
+    private(set) var startupSuspensions = 0
     private var lastSequence: UInt64 = 0
     private var recoveryTimer: Task<Void, Never>?
     private var overlapDeadline: Double? {
@@ -195,7 +196,7 @@ final class AppModel: ObservableObject {
                   let window = fresh.first(where: { $0.windowID == snapshotWindow.windowID }),
                   window.owningApplication?.processID == owner, window.frame == snapshotWindow.frame else { throw CaptureError.geometryChanged }
             let engine = try CaptureSession(); let live = try LiveStream(window:window, region:frozenRegion)
-            source = live; session = engine; resumeTime = -.infinity; lastTime = -Double.infinity; lastSequence = 0; metadata = nil; overlapDeadline = nil
+            source = live; session = engine; resumeTime = -.infinity; lastTime = -Double.infinity; lastSequence = 0; startupSuspensions = 0; metadata = nil; overlapDeadline = nil
             try await live.start()
             guard token == generation else { await live.stop(); return }
             streamEnded = false; running = true; paused = false; unresolved = false; selecting = false; confirmedHeight = 0; seams = 0
@@ -204,13 +205,13 @@ final class AppModel: ObservableObject {
             activeWindow = window; activeRegion = frozenRegion
             activeScale = CGFloat(snapshot.width)/window.frame.width
             self.snapshot = nil; self.snapshotWindow = nil; bitmap = nil
-            status = "将鼠标放在正文中缓慢向下滚动；当前范围由你结束，不推断文档到底。"
+            status = "正在等待首屏，看到“已截首屏”后开始滚动。"
             hud.show(model:self, target: window.frame, region: frozenRegion, scale: activeScale)
             watchdog?.cancel()
             watchdog = Task { [weak self] in
                 do { try await Task.sleep(for:.seconds(8)) } catch { return }
                 guard let self, token == self.generation, self.running else { return }
-                if self.confirmedHeight == 0 {
+                if self.confirmedHeight == 0 && !self.streamEnded {
                     self.permit.invalidate(); self.attempt += 1
                     self.paused = true; self.unresolved = true
                     self.status = "8 秒内未收到有效帧，请检查权限/目标可见性，完成后重新开始。"
@@ -234,6 +235,7 @@ final class AppModel: ObservableObject {
                         guard frame.time.isFinite, frame.time > self.lastTime else { continue }
                         self.lastTime = frame.time
                         let dropped = self.lastSequence > 0 && frame.sequence != self.lastSequence + 1
+                        if self.lastSequence == 0 { self.startupSuspensions = frame.startupSuspensions }
                         self.lastSequence = frame.sequence
                         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
                         if frame.time < self.resumeTime || !self.canInspectFrame(at: now) { continue }
@@ -276,7 +278,9 @@ final class AppModel: ObservableObject {
                     if token == self.generation {
                         self.stopAutomatic()
                         self.streamEnded = true; self.paused = true; self.unresolved = true
-                        self.status = "采集已中断。请点“完成并预览”保留已确认的内容，再重新采集。"
+                        self.status = self.confirmedHeight == 0
+                            ? "收到首屏前采集已中断，请重新选择可见的目标窗口。"
+                            : "采集已中断。请点“完成并预览”保留已确认的内容，再重新采集。"
                     }
                 }
             }
@@ -362,7 +366,7 @@ final class AppModel: ObservableObject {
         do {
             let size = await session.dimensions()
             guard token == generation else { return }
-            guard size.height > 0 else { throw CaptureError.invalidImage }
+            guard size.height > 0 else { throw CaptureError.noFirstFrame }
             seams = finalSeams
             if finalSeams == 0 { unresolved = true }
             resultDelivered = false; sealedWidth = size.width; previewPage = 0; confirmedHeight = size.height
