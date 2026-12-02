@@ -2,7 +2,15 @@
 
 更新日期：2026-12-02（Asia/Shanghai）
 
-## 0.2.0 build 2 · 当前候选
+## 0.2.0 build 3 · 封存退出修复
+
+产品源码 `45dea9c46f81352be77f766f63e1b95baccd3aba`。复测公网 build 2 发现一项 P1。点击完成后，停止采集流和封存条带期间退出，旧版会跳过未保存确认。使用已有 210 行的真实采集会话阻塞封存，复现后以相同输入确认 build 3 会提示。取消或退出期间，旧会话不会恢复预览。结果页缩放控件已调整，自动滚动遇到重合窗口时给出重新框选的操作说明。
+
+本机 Release 41/41 通过，两种架构 ZIP 已解压核验签名、源码及 macOS 15.0 最低版本。[产品源码独立 CI](https://github.com/yoCruzer/ScrollCapture/actions/runs/46905419881) · [复测记录](DEVELOPMENT_LOG.md)。本机交付 App 为 `build/ScrollCapture.app`，测试包为 `build/ScrollCapture-45dea9c-arm64.zip` 和 `build/ScrollCapture-45dea9c-intel.zip`。公网下载页当前提供 build 2。Intel 真机尚待测试。
+
+**AWAITING_PERMISSION**。新签名首次进行真实 ScreenCaptureKit 验收时，macOS 拒绝录屏。拒绝反馈及打开系统设置的实际 GUI 入口已验证。build 3 的真实采集结论待新签名授权后填写。
+
+## 0.2.0 build 2 · 公网候选
 
 产品源码为 `7cba4450f52f75674fdb320dcffdd0376a297441`。本机受控原生自动 B01、真实 Safari 自动 B03、系统预览白底首屏回归均通过。当前阶段 **READY_FOR_OWNER_DEVICE_GATE**。以下数字来自同一份已授权的 Apple 芯片版。用户的 M3 Pro 原图和 Intel 真机体验待反馈。
 

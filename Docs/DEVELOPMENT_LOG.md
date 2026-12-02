@@ -175,3 +175,15 @@ swiftc -O -parse-as-library Sources/CaptureCore/*.swift Tools/ReplayPreviewArtic
 将刚完成验证的 0.2.0 build 2（产品源码 `7cba445`）原包发布至 [ScrollCapture 下载页](https://ixyzero.com/scrollcapture/)。在线 SOP 覆盖 M3 Pro 系统预览首屏、Intel 启动与重开、权限与 Dock 图标、快滚恢复、Safari 自动推进与手动接管。旧首页已在源站备份，既有下载与测试素材继续可用。
 
 公网完整下载分别为 1,787,738 字节（arm64）和 1,826,622 字节（x86_64），SHA-256 与 STATUS 中记录的原包相同。两包各用 7 个 HTTP 206 分段重组并对照原包。对公网包执行 `shasum -a 256 -c`、解压后执行 `codesign --verify --strict`、`lipo -archs` 和 `xcrun vtool -show-build`，核对 clean 源码标记和最低 macOS 15.0。浏览器可见两个架构的下载及分段入口，白底 PNG、Safari 测试页及校验清单均可取回。本次验证网站交付，Intel 真机体验待反馈。
+
+## 2026-12-02 晚间完整复测与 build 3 修复
+
+macOS 27.0.1 arm64、Xcode 27.2、Swift 6.4.2、当前显示 scale 1。从公网重新下载 `7cba445` 的两个 ZIP 并以 `shasum -a 256 -c`、`ditto -x -k`、`codesign --verify --strict`、`lipo -archs` 验证。对公网 Apple 芯片 App 与已有授权的本机 App 做目录内容比较，一致。公开白底图和受测副本 SHA-256 同为 `5814f6608885d3a57b746ad4a76737fed140b23d1620093a6f2a29674e730209`。
+
+- `swift test -c release --disable-sandbox`，build 2 的 40 项全部通过。独立 202 帧回放得到 166 个接缝、34 次拒绝和一次重复，588 × 1541 的 3,624,432 个 RGBA 字节与原图一致。
+- 系统预览按实际大小显示编号 PNG，慢滚首屏从 763 到 1107 px，主动暂停和继续成功。快跳 2.25 个视口后冻结于 1193 px，超时自动暂停。回滚、继续后新增 86 px。系统面板保存 615 × 1279，与原图 (34,2599) 唯一匹配。顶部裁 10、底部裁 20，未保存时选「保留截图」后再保存 615 × 1249，与 (34,2609) 精确匹配。复制结果后，系统预览可从剪贴板新建。
+- 原生受控自动命令 `open -n -W -a "$PWD/build/ScrollCapture.app" --args --verify-native-automatic`，真实滚轮发送、宿主接收、后续覆盖均为 5，488 × 1413 全图相符。Safari 验证指针离开正文和同进程窗体完全重合时均停在原位。对合成 Safari 窗使用系统缩放，使窗口可唯一识别，重新框选。手动到 y=2008，自动到 3400，显式切回后停止超过三秒，再手动到 3524。728 × 2879 输出在 (16,1524) 唯一匹配，共 8,383,648 个 RGBA 字节。开发本机 GUI 使用 CUA，未查看私人内容作测试真值。
+- 900 × 678 紧凑窗口及 1920 × 960 大窗口中，原结果页的「预览缩放」标签都被固定宽度迫使换行。build 3 隐去视觉冗余标签，保留两种缩放选项。更新重合窗口提示和本地 SOP 过期版本示例。
+- 独立只读审查用真实的 210 行 CaptureSession 阻塞封存，旧版 `busy=true, running=false, hasResult=false` 时退出确认错误返回 false。新版本同场景返回 true。另验证封存期间及导出期间退出，旧结果没有回写，条带及暂存目录清理完毕；在 460 行真值上两次裁剪，最终 394 行、7 个 PNG、126,080 个 RGBA 字节与独立源一致。已有同名目标保留，存储失败后可重试。
+- build 3 产品源码 `45dea9c46f81352be77f766f63e1b95baccd3aba`。同一 Release 命令 41/41（14 项应用，27 项核心）。`bash Scripts/build-app.sh` 以及 `bash Scripts/build-app.sh intel` 成功。ZIP SHA-256：arm64 `76f2f07bc11d102bebaac911a58db217db69590ee0e77d0c50ae4ad5d7cfe7e4`，Intel `b31e25d6b4cb5c9710f27496dde0a710492c3058b75648e51c7894a1c2694833`。Intel 实机、Retina 和多显示器、采集中撤权及聊天客户端在本轮未测。
+- build 3 的生产核心以独立生成的 1,024 × 9,000 RGBA 文档回放 34 帧、33 条接缝，以默认 800 万像素阈值分片。裁掉顶部 11 行和底部 21 行，导出 7,812 + 1,156 行。ImageIO 独立解码两张 PNG 后与原图逐字节相等（36,732,928 字节）。单次本机优化回放 1.33 s，整个测试进程最高 RSS 199,884,800 字节（含独立原图和验证缓冲）。浏览器错一行对照则有 2,879 行全部不符，最大通道误差 255。
