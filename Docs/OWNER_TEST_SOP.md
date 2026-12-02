@@ -1,6 +1,6 @@
 # ScrollCapture 人工真机测试 SOP
 
-更新日期为 2026-12-02，适用 0.2.0 build 2，源码 `7cba445`，最低 macOS 15。两台 Mac 均可从[公开下载页](https://ixyzero.com/scrollcapture/)直接取得对应芯片的测试包、白底编号图及本版在线 SOP。
+更新日期为 2026-12-02，适用 0.2.0 build 3，源码 `45dea9c`，最低 macOS 15。两台 Mac 均可从[公开下载页](https://ixyzero.com/scrollcapture/)直接取得对应芯片的测试包、白底编号图及本版在线 SOP。
 
 ## 检查 Finder 和 Dock 图标
 
@@ -16,11 +16,11 @@
 
 ## 准备（2 分钟）
 
-1. 按「关于本机」选择 `build/ScrollCapture-7cba445-arm64.zip`（Apple 芯片）或 `build/ScrollCapture-7cba445-intel.zip`。解压并打开包内的 ScrollCapture.app。
+1. 按「关于本机」选择 `build/ScrollCapture-45dea9c-arm64.zip`（Apple 芯片）或 `build/ScrollCapture-45dea9c-intel.zip`。解压并打开包内的 ScrollCapture.app。
 2. 准备一个仅本地保存的测试目录，例如仓库下 `artifacts/owner-20261120/`；该目录已被 Git 忽略。不要把真实截图、窗口标题或私聊上传到公开 PR。
 3. 打开 Safari，用 ⌘O 选择仓库里的 `Fixtures/browser.html`。这是带 `ROW 000…` 行号、彩色横条和右侧纹理的非敏感测试页，无需登录。
 4. 浏览器缩放设为 100%（⌘0），测试期间保持目标窗口尺寸、显示器和缩放不变。将页面滚到彩色正文开头，让框选起点落在一个清楚可辨的行号上。不要框入顶部说明、浏览器工具栏或滚动条；保留右侧纹理有助于定位。
-5. 若主页能列出可见窗口，权限正常。只有失败时才按 [权限操作](BUILD_AND_VALIDATE.md#一次集中权限操作)恢复。手动截图不需要辅助功能权限。
+5. 若主页能列出可见窗口，权限正常。只有失败时才按 [权限操作](BUILD_AND_VALIDATE.md#一次集中权限操作)恢复。手动截图只需录屏权限。若开关已开、重启仍提示拒绝，在对应权限列表中移除旧 ScrollCapture，重新添加当前解压的 App，再退出重开。
 
 ### Intel 笔记本
 
@@ -96,7 +96,7 @@
 
 ## F. 退出重开与第二次采集（2 分钟）
 
-操作：保存需要的结果后，用⌘Q退出；重新打开同一个 `build/ScrollCapture.app`，再读窗口列表，做一次小区域截图。
+在有拼接的采集中点「完成并预览」，紧接着按 ⌘Q。看到未保存提示时选「返回截图」，检查尺寸并保存 PNG。然后按 ⌘Q 退出，重新打开同一个 ScrollCapture.app，读窗口列表并再做一次小区域截图。
 
 通过标准：能正常退出、启动，旧浮窗不残留，同一个二进制的录屏授权仍有效，第二次截图正常。临时采集结果不会在重启后恢复，所以先保存。
 

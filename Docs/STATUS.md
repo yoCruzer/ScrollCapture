@@ -6,13 +6,24 @@
 
 产品源码 `45dea9c46f81352be77f766f63e1b95baccd3aba`。复测公网 build 2 发现一项 P1。点击完成后，停止采集流和封存条带期间退出，旧版会跳过未保存确认。使用已有 210 行的真实采集会话阻塞封存，复现后以相同输入确认 build 3 会提示。取消或退出期间，旧会话不会恢复预览。结果页缩放控件已调整，自动滚动遇到重合窗口时给出重新框选的操作说明。
 
-本机 Release 41/41 通过，两种架构 ZIP 已解压核验签名、源码及 macOS 15.0 最低版本。[产品源码独立 CI](https://github.com/yoCruzer/ScrollCapture/actions/runs/46905419881) · [复测记录](DEVELOPMENT_LOG.md)。本机交付 App 为 `build/ScrollCapture.app`，测试包为 `build/ScrollCapture-45dea9c-arm64.zip` 和 `build/ScrollCapture-45dea9c-intel.zip`。公网下载页当前提供 build 2。Intel 真机尚待测试。
+本机 Release 41/41 通过，两种架构 ZIP 已解压核验签名、源码及 macOS 15.0 最低版本。[相同构建输入的 macOS 15 CI](https://github.com/yoCruzer/ScrollCapture/actions/runs/46906085861) · [复测记录](DEVELOPMENT_LOG.md)。本机交付 App 为 `build/ScrollCapture.app`，测试包为 `build/ScrollCapture-45dea9c-arm64.zip` 和 `build/ScrollCapture-45dea9c-intel.zip`。[公网下载页和设备测试 SOP](https://ixyzero.com/scrollcapture/) 已更新到 build 3。
 
-**AWAITING_PERMISSION**。新签名首次进行真实 ScreenCaptureKit 验收时，macOS 拒绝录屏。拒绝反馈及打开系统设置的实际 GUI 入口已验证。build 3 的真实采集结论待新签名授权后填写。
+**READY_FOR_OWNER_DEVICE_GATE**。本机重新登记交付 App 的录屏及辅助功能权限，重启后以同一二进制完成以下验证。开发机为 macOS 27.0.1、arm64、显示比例 1×。用户 M3 Pro 的原图、Intel 实机、Retina 和跨显示器仍待设备体验。
 
-## 0.2.0 build 2 · 公网候选
+| build 3 实测 | 独立核对结果 |
+|---|---|
+| 系统「预览」白底图，实际大小。首屏 763 px，慢滚到 1193 px，快滚后边界冻结，回滚继续至 1279 px。退出提示选「返回截图」后保存 | 615 × 1279，6 次拼接，在原图 (34,2599) 唯一匹配，3,146,340 个 RGBA 字节零差异 |
+| Safari 独立测试窗口。先手动到 y=408，自动到 1035，切回手动静止 3 秒，再滚动到 1137 | 738 × 2016，10 次拼接，在原图 (11,14) 唯一匹配，5,951,232 个 RGBA 字节零差异 |
+| 受控原生窗口，默认参数前台启动。5 次手动，自动滚轮发送、收到和确认各 5 次 | 488 × 1413，10 次拼接，最大通道误差 0 |
 
-产品源码为 `7cba4450f52f75674fdb320dcffdd0376a297441`。本机受控原生自动 B01、真实 Safari 自动 B03、系统预览白底首屏回归均通过。当前阶段 **READY_FOR_OWNER_DEVICE_GATE**。以下数字来自同一份已授权的 Apple 芯片版。用户的 M3 Pro 原图和 Intel 真机体验待反馈。
+| 公网 build 3 | SHA-256 |
+|---|---|
+| [Apple 芯片版](https://ixyzero.com/scrollcapture/ScrollCapture-45dea9c-arm64.zip) | `76f2f07bc11d102bebaac911a58db217db69590ee0e77d0c50ae4ad5d7cfe7e4` |
+| [Intel 版](https://ixyzero.com/scrollcapture/ScrollCapture-45dea9c-intel.zip) | `b31e25d6b4cb5c9710f27496dde0a710492c3058b75648e51c7894a1c2694833` |
+
+## 0.2.0 build 2 · 历史公网候选
+
+产品源码为 `7cba4450f52f75674fdb320dcffdd0376a297441`。本机受控原生自动 B01、真实 Safari 自动 B03、系统预览白底首屏回归均通过。该构建当时达到 **READY_FOR_OWNER_DEVICE_GATE**。以下数字来自同一份已授权的 Apple 芯片版。用户的 M3 Pro 原图和 Intel 真机体验待反馈。
 
 | 场景 | 实际行为 | 保存结果与独立原图 |
 |---|---|---|
@@ -28,7 +39,7 @@
 | `build/ScrollCapture-7cba445-arm64.zip` | `c124b647232671232f164f0cb3380f99aaf7b058a294840989abef576879d885` |
 | `build/ScrollCapture-7cba445-intel.zip` | `1abba550e918ff9c43c446c2a610e14581fb57ee4fcfd19c704a06616f65302a` |
 
-本机可直接打开 `build/ScrollCapture.app`。M3 Pro 和 Intel Mac 可直接使用[当前下载页及测试 SOP](https://ixyzero.com/scrollcapture/)。公网下载包已与本轮已测 ZIP 逐字节核对，解压签名、架构和源码身份通过。
+本机可直接打开 `build/ScrollCapture.app`。M3 Pro 和 Intel Mac 可直接使用[当前下载页及测试 SOP](https://ixyzero.com/scrollcapture/)。发布 build 2 时，公网下载包已与该轮已测 ZIP 逐字节核对，解压签名、架构和源码身份通过。
 
 ## 2026-11-29 图标候选
 
