@@ -266,8 +266,8 @@ final class AppModel: ObservableObject {
                                 }
                             })
                             guard token == self.generation, !Task.isCancelled else { break }
-                            guard frameAttempt == self.attempt, !self.paused else { continue }
-                            self.showCoverage(coverage, frame: cropped, time: frame.time)
+                            self.showCoverage(coverage, frame: cropped, time: frame.time,
+                                              activeAttempt: frameAttempt == self.attempt && !self.paused)
                         } catch {
                             guard token == self.generation else { break }
                             guard frameAttempt == self.attempt else { continue }
@@ -339,8 +339,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func showCoverage(_ coverage: Coverage, frame: Raster, time: Double) {
+    func showCoverage(_ coverage: Coverage, frame: Raster, time: Double, activeAttempt: Bool = true) {
         guard !coverage.repeatedFrame else { return }
+        // The ledger can commit its first strip just before a pause invalidates
+        // the attempt. Keep that receipt without resuming or confirming motion.
+        if !activeAttempt {
+            guard confirmedHeight == 0, coverage.seams == 0, coverage.position == 0,
+                  coverage.appended == frame.height, coverage.height == frame.height else { return }
+            firstFrameTimer?.cancel()
+            firstFrameTimer = nil
+            confirmedHeight = coverage.height
+            bitmap = frame
+            status = paused ? "首屏已保留，采集已暂停。" : "首屏已保留，请继续滚动。"
+            return
+        }
         overlapDeadline = nil
         if confirmedHeight == 0 { firstFrameTimer?.cancel(); firstFrameTimer = nil }
         confirmedHeight = coverage.height

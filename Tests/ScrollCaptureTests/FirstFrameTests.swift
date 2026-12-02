@@ -1,3 +1,4 @@
+import CaptureCore
 import CoreMedia
 import CoreVideo
 import ScreenCaptureKit
@@ -21,7 +22,9 @@ final class FirstFrameTests: XCTestCase {
             XCTAssertEqual(CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image, formatDescription: try XCTUnwrap(format),
                                                                     sampleTiming: &timing, sampleBufferOut: &buffer), noErr)
         } else {
-            XCTAssertEqual(CMSampleBufferCreateReady(allocator: nil, dataBuffer: nil, formatDescription: nil, sampleCount: 1,
+            var block: CMBlockBuffer?
+            XCTAssertEqual(CMBlockBufferCreateEmpty(allocator: nil, capacity: 0, flags: 0, blockBufferOut: &block), noErr)
+            XCTAssertEqual(CMSampleBufferCreateReady(allocator: nil, dataBuffer: try XCTUnwrap(block), formatDescription: nil, sampleCount: 1,
                                                      sampleTimingEntryCount: 1, sampleTimingArray: &timing,
                                                      sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &buffer), noErr)
         }
@@ -35,6 +38,27 @@ final class FirstFrameTests: XCTestCase {
             dict[SCStreamFrameInfo.contentScale] = 1.0
         }
         return result
+    }
+
+    func testFirstStripCommittedBeforePauseRemainsVisibleWithoutNewMotion() async throws {
+        let model = AppModel()
+        model.running = true
+        let frame = try Raster(width: 32, height: 64, bytes: [UInt8](repeating: 255, count: 32 * 64 * 4))
+        let engine = try CaptureSession()
+        let committed = try await engine.accept(frame)
+        model.togglePause()
+        model.unresolved = true
+        model.showCoverage(committed, frame: frame, time: 1, activeAttempt: false)
+        XCTAssertTrue(model.paused)
+        XCTAssertTrue(model.unresolved)
+        XCTAssertEqual(model.confirmedHeight, frame.height)
+        XCTAssertEqual(model.bitmap, frame)
+        model.togglePause()
+        let repaint = try await engine.accept(frame)
+        model.showCoverage(repaint, frame: frame, time: 2)
+        XCTAssertTrue(model.unresolved)
+        XCTAssertEqual(model.seams, 0)
+        await engine.cancel()
     }
 
     func testNoFrameRetryHasItsOwnDeadlineAndManualPauseKeepsItsReason() async throws {
