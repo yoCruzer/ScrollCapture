@@ -2,11 +2,29 @@
 
 更新日期：2026-12-02（Asia/Shanghai）
 
-## 0.2.0 build 3 · 封存退出修复
+## 0.2.0 build 4 · 冷启动首帧修复
+
+**READY_FOR_OWNER_DEVICE_GATE**。产品源码 `7f0529900d18ce4f8076b331ba0974abb8137ad3`。macOS 27.0.1 arm64、1× 显示，Release 45/45。build 3 中，真实录屏流的启动暂挂通知会立即结束接收队列，紧随其后的有效首帧被丢弃。受控和普通滚动截图共享该接收器。单张截图使用独立接口。build 4 允许首帧之前的暂挂，保留首帧之后的中断保护和逐次重试时限。[实测记录](DEVELOPMENT_LOG.md) · [macOS 15 CI](https://github.com/yoCruzer/ScrollCapture/actions/runs/46919355265)
+
+| 同一签名包的真实桌面验证 | 结果 |
+|---|---|
+| 合成原生窗口，连续退出进程再启动 15 次 | 15/15 在启动采集后的 289–397 ms 内观测到首屏，其中 5 次经历初始暂挂。每次 5 次拼接，488 × 1008，最大通道误差 0 |
+| 普通打开 App，选择系统「预览」白底编号图，三次分别保存 | 615 × 1279、615 × 1021、615 × 1107。三份 PNG 在原图各有一个精确匹配 |
+| 普通打开 App，选择 Safari 独立测试页，三次分别保存 | 738 × 1287、738 × 1185、738 × 1389。三份 PNG 在原图各有一个精确匹配 |
+| 另一次普通冷启动，截取单张选区 | 615 × 763，与原图精确匹配 |
+
+本机权限属于 `build/ScrollCapture.app`。两种 ZIP 已在本机解压核对 clean 源码、图标、架构、签名和最低 macOS 15.0。Intel 实机、用户的 M3 Pro 原图、Retina 和多显示器仍待设备验证。本轮自动模式在前台条件不满足时安全退出。正向自动历史数据见 build 3。
+
+| [下载页和设备测试 SOP](https://ixyzero.com/scrollcapture/) | ZIP 的 SHA-256 |
+|---|---|
+| [Apple 芯片版](https://ixyzero.com/scrollcapture/ScrollCapture-7f05299-arm64.zip) | `f28bccde85e57a3537ddb16fe9beaccac131f20a8882c9a45f4fea1dbba56834` |
+| [Intel 版](https://ixyzero.com/scrollcapture/ScrollCapture-7f05299-intel.zip) | `3f4f7306bb188481275f1eef99c07842161156cbc99c9b959b438ad3fa660321` |
+
+## 0.2.0 build 3 · 历史封存退出修复
 
 产品源码 `45dea9c46f81352be77f766f63e1b95baccd3aba`。复测公网 build 2 发现一项 P1。点击完成后，停止采集流和封存条带期间退出，旧版会跳过未保存确认。使用已有 210 行的真实采集会话阻塞封存，复现后以相同输入确认 build 3 会提示。取消或退出期间，旧会话不会恢复预览。结果页缩放控件已调整，自动滚动遇到重合窗口时给出重新框选的操作说明。
 
-本机 Release 41/41 通过，两种架构 ZIP 已解压核验签名、源码及 macOS 15.0 最低版本。[相同构建输入的 macOS 15 CI](https://github.com/yoCruzer/ScrollCapture/actions/runs/46906085861) · [复测记录](DEVELOPMENT_LOG.md)。本机交付 App 为 `build/ScrollCapture.app`，测试包为 `build/ScrollCapture-45dea9c-arm64.zip` 和 `build/ScrollCapture-45dea9c-intel.zip`。[公网下载页和设备测试 SOP](https://ixyzero.com/scrollcapture/) 已更新到 build 3。
+本机 Release 41/41 通过，两种架构 ZIP 已解压核验签名、源码及 macOS 15.0 最低版本。[相同构建输入的 macOS 15 CI](https://github.com/yoCruzer/ScrollCapture/actions/runs/46906085861) · [复测记录](DEVELOPMENT_LOG.md)。本机交付 App 为 `build/ScrollCapture.app`，测试包为 `build/ScrollCapture-45dea9c-arm64.zip` 和 `build/ScrollCapture-45dea9c-intel.zip`。[公网下载页和设备测试 SOP](https://ixyzero.com/scrollcapture/) 当时提供 build 3。
 
 **READY_FOR_OWNER_DEVICE_GATE**。本机重新登记交付 App 的录屏及辅助功能权限，重启后以同一二进制完成以下验证。开发机为 macOS 27.0.1、arm64、显示比例 1×。用户 M3 Pro 的原图、Intel 实机、Retina 和跨显示器仍待设备体验。
 

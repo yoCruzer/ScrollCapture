@@ -197,3 +197,14 @@ macOS 27.0.1 arm64、Xcode 27.2、Swift 6.4.2、当前显示 scale 1。从公网
 - 受控手动 `--verify-native-fixture` 为 488 × 1008，5 次拼接。早期自动验收多次得到 0 首帧，失败发生在发送第一个自动事件之前。退出普通测试实例，以 `open -n -a "$PWD/build/ScrollCapture.app" --args --verify-native-automatic` 启动，再执行 `open "$PWD/build/ScrollCapture.app"` 确保该实例在前台。在默认参数和关闭测试窗口动画两次运行中，宿主均收到 5 次自动输入，5 次均有覆盖增长，488 × 1413、10 次拼接，实际和预期的 RGBA SHA-256 同为 `571d50a3101c7bf1b19495582ff5069a60758151eda544f4e43c98d2998d60f4`。早期无首帧的具体系统触发条件未隔离。
 - 重启后普通选区也可截图。未裁剪 609 × 759 在白底原图 (38,3117) 唯一匹配。顶部裁 10、底部裁 20，点 100% 后保存 609 × 729，在 (38,3127) 唯一匹配，1,775,844 个 RGBA 字节零差异。紧凑主窗口的保存控件和两种缩放均可操作。
 - 适用 macOS 15.0 或更高。两份开发签名 ZIP 随新版 SOP 更新至同一公开下载页。Intel 实机、M3 Pro 用户原图、Retina 与多显示器本轮待验。
+
+## 2026-12-02 build 4 首帧诊断与验证
+
+旧交付产品 `45dea9c` 以 `open -n -W -a "$PWD/build/ScrollCapture.app" --args --verify-native-automatic` 做三次冷启动，第二次 0.9 秒内即失败，尚未达到 8 秒时限。「预览」普通入口的一次旧版对照取得了 763 px 首屏。在临时诊断构建中使用系统提供的本进程窗口查询，只观察自身合成样本。八次中两次复现，SCStream 先送出状态 3（suspended、无 pixel buffer），9 ms 和 15 ms 后分别到来状态 0（complete、有图像及有效元数据）。旧接收器在第一条通知时已经以 geometryChanged 终结。相同 CoreMedia 状态序列的旧版回归先报 geometryChanged，新版通过。普通滚动采集与原生验收调用同一 LiveStream，普通窗口共享触发条件，单张选区使用 SCScreenshotManager。
+
+最终源码 `7f0529900d18ce4f8076b331ba0974abb8137ad3`，macOS 27.0.1 arm64、Xcode 27.2、Swift 6.4.2，1× 显示。`swift test -c release --disable-sandbox` 通过 45 项（18 应用、27 核心）。独立只读审查发现首屏等待重试缺少新的时限，以及首条带已落盘但暂停抢先更新界面的竞态，均已修复并加入回归。中途 suspended、blank、stopped 和无图像的 complete 仍然终止。始终没有首屏时，每次继续有独立的 8 秒时限；终止流与旧会话不会被过期计时器恢复。
+
+- `bash Scripts/build-app.sh`、`bash Scripts/build-app.sh intel` 后，用 `ditto -c -k --keepParent` 打包。解压后的 App 与本机构建目录逐文件相同，另执行 `codesign --verify --strict`、`lipo -archs`、`xcrun vtool -show-build`。两包均为 build 4、clean 产品提交，最低系统 15.0。
+- 重新登记最终签名的录屏和辅助功能权限。连续 15 次 `open -n -W -a "$PWD/build/ScrollCapture.app" --args --verify-native-fixture`，每次都启动新进程，检查该运行的 report.json。5 次实际经历初始暂挂；首屏观测 289–397 ms，全部完成 5 次拼接、得到 488 × 1008，最大通道误差 0。
+- 普通入口，受控 GUI 完全退出再启动，系统「预览」与 Safari 各三次，全部通过系统保存面板导出。`swift artifacts/preview-first-screen/locate.swift <导出PNG> <独立原图>` 对全图 RGBA 搜索并验证唯一匹配。「预览」起点 (34,2599)、(34,3115)、(34,3373)，分别为 615 × 1279、615 × 1021、615 × 1107。Safari 起点 (11,14)、(11,422)、(11,728)，分别为 738 × 1287、738 × 1185、738 × 1389。另一次冷启动的单张选区为 615 × 763，在 (34,3717) 唯一匹配。
+- 额外自动启动尝试中，受控原生窗口取得首屏及 5 次手动拼接（1008 px），在目标未处于前台时以 0 次投递停止。Safari 同样显示前台保护；独立检查时物理指针位于菜单栏。切回手动可以继续拼接并保存。此轮未取得正向自动输入的完整导出，不将前台保护退出计作首帧或自动输入成功。

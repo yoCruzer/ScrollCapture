@@ -1,10 +1,14 @@
 # ScrollCapture 人工真机测试 SOP
 
-更新日期为 2026-12-02，适用 0.2.0 build 3，源码 `45dea9c`，最低 macOS 15。两台 Mac 均可从[公开下载页](https://ixyzero.com/scrollcapture/)直接取得对应芯片的测试包、白底编号图及本版在线 SOP。
+更新日期为 2026-12-02，适用 0.2.0 build 4，源码 `7f05299`，最低 macOS 15。两台 Mac 均可从[公开下载页](https://ixyzero.com/scrollcapture/)直接取得对应芯片的测试包、白底编号图及本版在线 SOP。
 
 ## 检查 Finder 和 Dock 图标
 
 先退出旧版，再在 Finder 找到刚解压的 ScrollCapture.app。确认图标显示深靛色底、银白三段长图和青色取景角。缩小 Finder 的图标尺寸后，长图仍应易于辨认。启动同一个 App，核对运行中的 Dock 图标。macOS 版本不同，系统外框可能不同。若仍显示旧图标，退出后从刚解压的文件重新打开。
+
+## 冷启动后检查首屏
+
+在同一份测试图上做三次。每次按 ⌘Q 完全退出 ScrollCapture，再打开 App，选中窗口并框选正文。点「开始滚动截图」，保持目标静止，等浮窗显示「已截首屏」并记下高度。首屏时拼接次数应为 0。向下小滚几段后，拼接次数和高度都应增长；保存 PNG 并核对首尾。若看到「等待首屏超时」，让目标窗口保持可见后点「继续采集」。请区分「一直没收到首屏」与「已有首屏但滚动后没有拼接」。
 
 ## 「预览」首屏故障复测
 
@@ -16,7 +20,7 @@
 
 ## 准备（2 分钟）
 
-1. 按「关于本机」选择 `build/ScrollCapture-45dea9c-arm64.zip`（Apple 芯片）或 `build/ScrollCapture-45dea9c-intel.zip`。解压并打开包内的 ScrollCapture.app。
+1. 按「关于本机」选择 `build/ScrollCapture-7f05299-arm64.zip`（Apple 芯片）或 `build/ScrollCapture-7f05299-intel.zip`。解压并打开包内的 ScrollCapture.app。
 2. 准备一个仅本地保存的测试目录，例如仓库下 `artifacts/owner-20261120/`；该目录已被 Git 忽略。不要把真实截图、窗口标题或私聊上传到公开 PR。
 3. 打开 Safari，用 ⌘O 选择仓库里的 `Fixtures/browser.html`。这是带 `ROW 000…` 行号、彩色横条和右侧纹理的非敏感测试页，无需登录。
 4. 浏览器缩放设为 100%（⌘0），测试期间保持目标窗口尺寸、显示器和缩放不变。将页面滚到彩色正文开头，让框选起点落在一个清楚可辨的行号上。不要框入顶部说明、浏览器工具栏或滚动条；保留右侧纹理有助于定位。

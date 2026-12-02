@@ -32,7 +32,7 @@ swift test --disable-sandbox
 
 ## 非敏感验收顺序
 
-1. 内置「运行受控原生验收」使用生产 SCStream，依次移动真实 NSScrollView 五次，每次 120 点。原生自动验收可在退出普通测试实例后运行 `open -n -a "$PWD/build/ScrollCapture.app" --args --verify-native-automatic`，再用 `open "$PWD/build/ScrollCapture.app"` 将该实例置前。检查 App 缓存目录下本次新生成的 `artifacts/native-*/report.json` 中的产品源码、5 个收到并验证的滚轮事件、10 次拼接、`passed: true` 和最大通道误差 0。窗口初次创建期间出现的失败应保留并单独记录。设备人工体验见 [SOP](OWNER_TEST_SOP.md)。
+1. 内置「运行受控原生验收」使用生产 SCStream，依次移动真实 NSScrollView 五次，每次 120 点。原生自动验收可在退出普通测试实例后运行 `open -n -a "$PWD/build/ScrollCapture.app" --args --verify-native-automatic`，再用 `open "$PWD/build/ScrollCapture.app"` 将该实例置前。检查 App 缓存目录下本次新生成的 `artifacts/native-*/report.json` 中的产品源码、5 个收到并验证的滚轮事件、10 次拼接、`passed: true` 和最大通道误差 0。首帧回归重复冷启动，每次使用新进程。报告中 `startupSuspensions` 是完整帧前的暂挂通知数，`firstFrameObservedMs` 是从调用开始采集到受控测试观察到确认高度所用的毫秒数，包含轮询。窗口初次创建期间出现的失败应保留并单独记录。设备人工体验见 [SOP](OWNER_TEST_SOP.md)。
 2. 点“合成测试窗口”，刷新后选择该窗口→获取画面→拖选正文（排除标题栏/滚动条）→开始手动。用鼠标缓慢滚动至少3次；HUD不能抢焦点或进入图像。暂停后滚回再继续；过快丢重叠必须暂停。完成后检查首尾、合法重复行、100%预览、裁剪、PNG、复制、Finder。
 3. Safari 打开 `Fixtures/browser.html`（本地合成页面），先保存独立 canvas 真值 PNG；同样框选正文，做至少3接缝手动采集并保存。用独立 `Scripts/compare-images.swift` 按已知 canvas 起点/范围逐像素核对。禁止用生产位移或生产 crop 生成 expected。
 4. 对原生合成窗口、Safari 分别重新开始手动采集，验证3个接缝后点击“有界自动”；3秒内把鼠标放到正文，保持目标前台。确认至少3个额外接缝；点击/按键/滚轮接管、切换窗口、移出鼠标、关闭目标、resize 应立即停回手动。无进展提示“未确认尾部”，不能报成功到底。B01+B03都通过才标F06完成。
