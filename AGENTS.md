@@ -1,5 +1,11 @@
 # Codex 工作约定
 
+## 当前 V2 分支
+
+在 `codex/offline-scroll-ocr-v2` 上，以 [V2 计划](Docs/OFFLINE_OCR_V2.md) 的产品范围和 M0–M4 顺序、[当前状态](Docs/STATUS.md) 为准。用 [V2 启动指令](Docs/OFFLINE_OCR_GOAL.txt) 续接。下文和旧文档中指定 V1 分支、S0–S4、延期 OCR、手动三次后才自动等约定只适用于 V1。其余安全、验证、审查和交付规则继续适用。仅准备计划不会启动开发。
+
+## V1 基线与共用规则
+
 默认中文。产品范围以 Docs/PRODUCT_REQUIREMENTS.md 为准，执行顺序以 Docs/EXECUTION_PLAN.md 为准，当前状态以 Docs/STATUS.md 为准；研究材料不是额外门禁。
 
 ## 工作方式

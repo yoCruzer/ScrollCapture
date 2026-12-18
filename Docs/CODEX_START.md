@@ -1,4 +1,8 @@
-# 简短启动 prompt
+# 启动 ScrollCapture V2
+
+打开 [完整 /goal 纯文本](OFFLINE_OCR_GOAL.txt)，复制全部内容到 ScrollCapture 项目执行。先看 [计划](OFFLINE_OCR_V2.md) 和 [当前状态](STATUS.md)。不要执行下方原始 V1 指令。
+
+## V1 启动记录（历史）
 
 直接将以下内容发给 Mac 上的 Codex：
 
