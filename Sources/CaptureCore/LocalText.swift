@@ -152,6 +152,23 @@ public enum LocalText {
             }
         }
         let ordered = selected.sorted { $0.box.midY == $1.box.midY ? $0.box.minX < $1.box.minX : $0.box.midY < $1.box.midY }
-        return Reading(parts: parts, text: ordered.map(\.text).joined(separator: "\n"), review: review)
+        // Vision often returns one observation per language or column within a
+        // single visual line. Group by vertical overlap before ordering left to right.
+        var rows = [String](), group = [TextLine]()
+        func render(_ items: [TextLine]) -> String {
+            items.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: " ")
+        }
+        for line in ordered {
+            if let anchor = group.first {
+                let a = anchor.box, b = line.box
+                let overlap = min(a.maxY,b.maxY) - max(a.minY,b.minY)
+                if overlap < 0.6 * min(a.height,b.height) || abs(a.midY-b.midY) > max(a.height,b.height)*0.45 {
+                    rows.append(render(group)); group.removeAll(keepingCapacity:true)
+                }
+            }
+            group.append(line)
+        }
+        if !group.isEmpty { rows.append(render(group)) }
+        return Reading(parts: parts, text: rows.joined(separator: "\n"), review: review)
     }
 }

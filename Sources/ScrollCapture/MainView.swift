@@ -31,7 +31,7 @@ struct MainView: View {
             Text("尚未保存的内容将被清除。你可以先保存或复制，再开始下一张。")
         }
         .task {
-            if model.windows.isEmpty, !model.running, !model.hasResult, !ScrollCaptureApp.verifyingFixture, CGPreflightScreenCaptureAccess() { await model.refresh() }
+            if model.windows.isEmpty, !model.running, !model.hasResult, !ScrollCaptureApp.verifyingFixture, !CommandLine.arguments.contains("--isolated-clipboard"), CGPreflightScreenCaptureAccess() { await model.refresh() }
         }
         .onChange(of: model.selecting) { if model.selecting { actualSize = false; showCrop = false } }
     }
@@ -93,6 +93,14 @@ struct MainView: View {
 
     private var targetControls: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if model.shortcut != 2 {
+                Label(model.shortcut == 0 ? "⌃⌥⌘S  快速提取" : "⌃⌥⌘D  快速提取", systemImage:"text.viewfinder")
+                    .font(.headline).foregroundStyle(.tint)
+                Text("指针放在前台窗口，按快捷键后框选正文。松开即自动滚动识别。").font(.callout)
+                    .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Toggle("提取后复制到本机", isOn: $model.copyOnFinish).toggleStyle(.switch).controlSize(.small)
+                Divider()
+            }
             Text("截取哪个窗口？").font(.headline)
             Button(model.windows.isEmpty ? "选择窗口…" : "刷新窗口列表") { Task { await model.refresh() } }
                 .disabled(model.busy)
@@ -117,9 +125,15 @@ struct MainView: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Label(model.region == nil ? "当前：整个窗口" : "已选择正文区域", systemImage: "crop")
                 .font(.callout)
-            Button { Task { await model.start() } } label: {
-                Label("开始滚动截图", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity)
+            Toggle("提取后复制到本机", isOn: $model.copyOnFinish)
+                .toggleStyle(.switch).controlSize(.small).disabled(model.busy)
+            Button { Task { await model.start(automaticText:true) } } label: {
+                Label("自动滚动提取文字", systemImage: "text.viewfinder").frame(maxWidth:.infinity)
             }.buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(model.busy || !model.canStartScrolling)
+            Button { Task { await model.start() } } label: {
+                Label("手动滚动截图", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity)
+            }.controlSize(.large)
                 .disabled(model.busy || !model.canStartScrolling)
             if !model.canStartScrolling {
                 Text("请框选至少 32 × 64 像素的正文。")
@@ -127,7 +141,7 @@ struct MainView: View {
             }
             Button("截图提取文字") {
                 model.regionScreenshot()
-                model.extractText()
+                model.extractText(copyIfUnchanged:model.copyOnFinish ? NSPasteboard.general.changeCount : nil)
             }.disabled(model.busy)
             Button(model.region == nil ? "截取整个窗口" : "截取所选区域") { model.regionScreenshot() }
                 .disabled(model.busy)
@@ -329,7 +343,8 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("设置与工具").font(.headline)
             Text("识别和临时图像只在本机处理。复制内容可被本机其他软件读取。").font(.caption)
-            Picker("唤起快捷键", selection: $model.shortcut) {
+            Toggle("提取后复制到本机", isOn: $model.copyOnFinish)
+            Picker("快速提取快捷键", selection: $model.shortcut) {
                 Text("⌃⌥⌘S").tag(0); Text("⌃⌥⌘D").tag(1); Text("关闭").tag(2)
             }
             Button("打开屏幕录制权限设置") { model.openScreenRecordingSettings() }
@@ -348,7 +363,7 @@ struct MainView: View {
     private var helpContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("第一次使用").font(.headline)
-            Text("1. 选择窗口，预览后拖选正文。\n2. 选“截取所选区域”，或开始滚动截图。\n3. 回到目标窗口慢慢向下滚；结束时点“完成并预览”。\n4. 检查首尾和重复内容，再保存或复制。")
+            Text("1. 选择窗口，预览后拖选正文。\n2. 选“截取所选区域”，或选“自动滚动提取文字”。\n3. 指针停在正文上。手动模式可慢滚，结束时点“完成并预览”。\n4. 检查首尾和重复内容，再保存或复制。")
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
             Text("如果采集暂停").font(.callout.bold())

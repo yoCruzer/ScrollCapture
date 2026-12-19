@@ -53,8 +53,10 @@ final class ScrollDriver {
     static func permission() -> Bool { CGPreflightPostEventAccess() }
     static func requestPermission() { _ = CGRequestPostEventAccess() }
 
-    func start(window: SCWindow, region: CGRect, scale: CGFloat,
+    func start(window: SCWindow, region: CGRect, scale: CGFloat, requireFocus: Bool,
                progress: @escaping @MainActor () -> (height:Int,time:Double,valid:Bool),
+               latest: @escaping @MainActor () -> Raster?,
+               atEnd: @escaping @MainActor () -> Void,
                started: @escaping @MainActor () -> Void,
                stopped: @escaping @MainActor (String) -> Void) {
         stop(); let token = id
@@ -97,6 +99,7 @@ final class ScrollDriver {
                 let cursor = CGEvent(source: nil)?.location
                 let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
                 let inFront = NSWorkspace.shared.frontmostApplication?.processIdentifier == window.owningApplication?.processID
+                if requireFocus && !inFront { self.stop(); stopped("前台已变化，已停止自动操作。"); return }
                 if inFront { preparation.observedForeground() }
                 let failure = inFront ? Self.pointerFailure(window: window, region: region, scale: scale, cursor: cursor) : "目标应用未处于前台"
                 let modifiers = NSEvent.modifierFlags.intersection([.control, .shift, .option, .command])
@@ -161,6 +164,35 @@ final class ScrollDriver {
                         guard ScreenSource.hasUniqueBounds(window) else {
                             self.stop(); stopped("同一应用有位置重合的窗口，已切回手动。要使用自动滚动，请移动或调整目标窗口大小后重新框选。"); return
                         }
+                        if bar.value == 1 {
+                            let selected = CGRect(x:window.frame.minX+region.minX/scale,
+                                                  y:window.frame.minY+region.minY/scale,
+                                                  width:region.width/scale, height:region.height/scale)
+                            let proof = EndCheck(viewport:bar.viewport, maximum:bar.maximum, value:bar.value,
+                                                 selected:selected, verifiedSteps:self.verifiedSteps)
+                            guard proof.eligible, activeBar != nil, let last = latest() else {
+                                self.stop(); stopped("末尾未确认。请检查选区底边，手动继续或完成当前范围。"); return
+                            }
+                            // Re-enter the safety checks each tick while the bottom settles.
+                            if now - beforeInput.time < 1.15 {
+                                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                                continue
+                            }
+                            let shot = try? await ScreenSource.screenshot(window)
+                            guard token == self.id, !Task.isCancelled else { return }
+                            let fresh = try? shot?.crop(x:Int(region.minX),y:Int(region.minY),
+                                                       width:Int(region.width),height:Int(region.height))
+                            let check = await AccessibleScrollBar.resolve(cursor,pid:pid,bounds:window.frame)
+                            guard token == self.id, !Task.isCancelled else { return }
+                            let after = progress()
+                            guard let check, CFEqual(bar.element,check.element), check.viewport == bar.viewport,
+                                  check.value == bar.value, check.maximum == bar.maximum,
+                                  fresh == last, latest() == last, after.valid, after.height == beforeInput.height,
+                                  after.time == beforeInput.time, ScreenSource.hasUniqueBounds(window), stillSafe() else {
+                                self.stop(); stopped("末尾复核时内容或窗口变化，请手动检查。"); return
+                            }
+                            self.stop(); atEnd(); return
+                        }
                         let next = barStep.next(value: bar.value, height: beforeInput.height, viewport: Int(region.height))
                         guard let time = bar.advance(to: next, stillSafe: stillSafe) else {
                             self.stop(); stopped("滚动条无法继续推进，已切回手动。"); return
@@ -208,13 +240,13 @@ final class ScrollDriver {
         guard window.owningApplication != nil else { return "目标应用不可用" }
         guard scale > 0, let cursor else { return "无法确定鼠标位置" }
         let rect = CGRect(x:window.frame.minX+region.minX/scale,y:window.frame.minY+region.minY/scale,width:region.width/scale,height:region.height/scale)
-        guard rect.insetBy(dx:2,dy:2).contains(cursor) else { return "鼠标已离开所选正文" }
+        guard rect.contains(cursor) else { return "鼠标已离开所选正文" }
         guard let primary = NSScreen.screens.first, ScreenSource.isCurrent(window) else { return "目标窗口已变化或不可见" }
         let point = NSPoint(x: cursor.x, y: primary.frame.maxY - cursor.y)
         // Ask WindowServer which window would receive a mouse down at this
         // exact point. A visible window's bounds alone include click-through overlays.
         let receiver = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
-        guard receiver == Int(window.windowID) else { return "鼠标下的窗口已变化或被遮挡" }
+        guard receiver == Int(window.windowID), ScreenSource.unobscured(window, region:region, scale:scale) else { return "鼠标下的窗口已变化或被遮挡" }
         return nil
     }
 }

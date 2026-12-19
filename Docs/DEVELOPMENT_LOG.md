@@ -224,3 +224,7 @@ V2 起点 af03655 与远端一致。macOS 27.3 arm64、Xcode 27.2、Swift 6.4.2�
 ## 2026-12-19　M1 试用包与 M2 首帧
 
 3a5a26d，SCROLLCAPTURE_V2_BUILD=1 bash Scripts/build-app.sh（及 intel），独立 ZIP 的 vtool -show-build 均 minos 15.0，Intel 构建有架构废弃提示，未上机。arm64 包内可执行文件 --verify-native-text 对内置窗口完成生产流、5 次受控滚动、488×1008 与参考零差异、首段/长图 Vision 612/1539 字、隔离剪贴板及 TXT 字节往返。全进程 21.43 s，峰值 RSS 230555648 B，字数不作准确率。M2 移除三个接缝前置，保留投递后确认，逐次校正步幅。swift test -c release --disable-sandbox --jobs 4 --filter 'AutoPolicyTests|StepTests|CaptureInteractionTests|FirstFrameTests|RegistrationTests'，26 PASS，0 FAIL，0 SKIP。
+
+## 2026-12-19　M2 核验和 M3 工作区
+
+2290e65，实际 arm64 App --verify-first-screen，1×，首帧 191 ms，发送/收到/验证 5/5/5，无预滚，高 1263 px，最大通道误差 0。M3 受控外部 NSScrollView（0…1 可写范围）+ 快捷键 + 反向框选曾因选区靠近圆角导致停顿，保留严格匹配。避开两侧圆角后，839×799，首帧请求至 7999 px 图文结果 17.182 s，结束后识别 1.227 s。隔离剪贴板，未核对该次自动复制和逐行真值。锁屏后重试未投递。已修复撤销复制、失焦、遮挡、分片收尾标记以及中英同行顺序。Safari 0/0 只允许起步探测，待真实复测。swift test -c release --disable-sandbox --jobs 4 --filter 'QuickSelectionTests|TextWorkflowTests|RecoveryExportTests|LocalTextTests|WorkflowTests'，32 PASS，0 FAIL，0 SKIP。首轮 Vision 等待显著，需单独核对。M4 尚未验收。

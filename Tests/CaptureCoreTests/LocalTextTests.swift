@@ -3,6 +3,13 @@ import AppKit
 @testable import CaptureCore
 
 final class LocalTextTests: XCTestCase, @unchecked Sendable {
+    func testOneVisualRowOrdersMixedLanguageRunsByX() {
+        let r = LocalText.assemble([.init(rows:0..<80, input:0..<80, lines:[
+            .init("ROOM",.init(x:100,y:9,width:75,height:20)),
+            .init("记录",.init(x:10,y:11,width:45,height:20)),
+            .init("记录",.init(x:10,y:45,width:45,height:20))])])
+        XCTAssertEqual(r.text,"记录 ROOM\n记录")
+    }
     func testDisjointRepeatsAndDrift() {
         func line(_ s: String, _ y: Int) -> TextLine { .init(s, CGRect(x: 10,y:y,width:80,height:20)) }
         func merge(_ a: [TextLine], _ b: [TextLine]) -> Reading {

@@ -15,6 +15,22 @@ final class TextWorkflowTests: XCTestCase {
     private static let reader: LocalText.Recognize = { _,_ in
         [TextLine("A", CGRect(x:1,y:1,width:30,height:15))]
     }
+    func testRevokingPermissionInvalidatesPendingCopyEvenIfReenabled() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let model = AppModel(board:board)
+        let previous = UserDefaults.standard.object(forKey:"copyTextOnFinish")
+        defer { UserDefaults.standard.set(previous, forKey:"copyTextOnFinish") }
+        model.copyOnFinish = true
+        model.bitmap = try image()
+        board.setString("seed", forType:.string)
+        model.extractText(copyIfUnchanged:board.changeCount, recognize:Self.reader)
+        model.copyOnFinish = false
+        model.copyOnFinish = true
+        try await wait(model)
+        XCTAssertEqual(model.reading?.text,"A")
+        XCTAssertEqual(board.string(forType:.string),"seed")
+    }
     func testClipboardOwnershipAndCropInvalidation() async throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

@@ -8,7 +8,7 @@ struct ScrollCaptureApp: App {
     static let automaticFixture = firstScreen || CommandLine.arguments.contains("--verify-native-automatic")
     static let verifyingFixture = textFixture || automaticFixture || CommandLine.arguments.contains("--verify-native-fixture")
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var model = AppModel(board: verifyingFixture ? .withUniqueName() : .general)
+    @StateObject private var model = AppModel(board: (verifyingFixture || CommandLine.arguments.contains("--isolated-clipboard")) ? .withUniqueName() : .general)
     var body: some Scene {
         Window("ScrollCapture", id: "main") {
             MainView(model: model).frame(minWidth: 900, minHeight: 640)
@@ -26,6 +26,7 @@ struct ScrollCaptureApp: App {
         }
         .defaultSize(width: 1060, height: 760)
         MenuBarExtra("ScrollCapture", systemImage: "rectangle.dashed.badge.record") {
+            Toggle("提取后复制到本机", isOn:$model.copyOnFinish)
             Button("显示 ScrollCapture") { model.showMain() }
             Button("暂停 / 继续") { model.togglePause() }.disabled(!model.running || model.streamEnded)
             Button("完成") { Task { await model.finish() } }.disabled(!model.running)

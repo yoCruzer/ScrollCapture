@@ -96,7 +96,7 @@ public actor CaptureSession {
 
     /// A new directory is committed with a same-volume rename only after every part is encoded.
     /// Existing files/folders are never replaced. Failure removes only our unique staging directory.
-    public func exportParts(parent: URL, name: String, partial: Bool, partPixels: Int = 8_000_000, range: Range<Int>? = nil) async throws -> URL {
+    public func exportParts(parent: URL, name: String, partial: Bool, partPixels: Int = 8_000_000, range: Range<Int>? = nil, documentEnd: Bool = false) async throws -> URL {
         guard sealed, !closed, width > 0, height > 0, partPixels >= width,
               !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { throw CaptureError.storage }
         let fm = FileManager.default
@@ -119,8 +119,8 @@ public actor CaptureSession {
             try encoded.write(to:stage.appendingPathComponent(filename),options:.atomic)
             manifest.append(["file":filename,"y":y-range.lowerBound,"height":h,"width":width])
         }
-        let report: [String:Any] = ["schema":1,"width":width,"height":range.count,"sourceStartY":range.lowerBound,"integrity":partial ? "partial-unconfirmed-tail" : "continuous-user-ended",
-                                  "documentEndConfirmed":false,"parts":manifest]
+        let report: [String:Any] = ["schema":1,"width":width,"height":range.count,"sourceStartY":range.lowerBound,"integrity":partial ? "partial-unconfirmed-tail" : (documentEnd && range.upperBound == height ? "continuous-end-confirmed" : "continuous-user-ended"),
+                                  "documentEndConfirmed":documentEnd && !partial && range.upperBound == height,"parts":manifest]
         try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:stage.appendingPathComponent("manifest.json"),options:.atomic)
         await Task.yield()
         try Task.checkCancellation()

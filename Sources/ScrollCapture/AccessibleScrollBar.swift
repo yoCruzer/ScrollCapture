@@ -9,6 +9,8 @@ import CoreMedia
 struct AccessibleScrollBar: @unchecked Sendable {
     let element: AXUIElement
     let value: Double
+    let viewport: CGRect?
+    let maximum: Double?
     private let app: AXUIElement
     private let originalHit: AXUIElement
     private let scrollArea: AXUIElement
@@ -42,6 +44,14 @@ struct AccessibleScrollBar: @unchecked Sendable {
         return maximum == 1 || (safari && maximum == 0 && value > 0)
     }
 
+    // Safari reports a zero range even for a scrollable document at the top.
+    // Allow a single bounded AX probe. Only new verified pixels permit another
+    // dispatch and this exception never supplies evidence of a document end.
+    static func canProbe(minimum: Double?, maximum: Double?, value: Double, safari: Bool) -> Bool {
+        supportsRange(minimum: minimum, maximum: maximum, value: value, safari: safari)
+            || (safari && minimum == 0 && maximum == 0 && value == 0)
+    }
+
     static func resolve(_ point: CGPoint, pid: pid_t, bounds: CGRect) async -> Self? {
         await Task.detached(priority: .userInitiated) { underPointer(point, pid: pid, bounds: bounds) }.value
     }
@@ -63,7 +73,7 @@ struct AccessibleScrollBar: @unchecked Sendable {
                       let bar = related(current, kAXVerticalScrollBarAttribute),
                       attribute(bar, kAXRoleAttribute) as? String == kAXScrollBarRole,
                       let value = (attribute(bar, kAXValueAttribute) as? NSNumber)?.doubleValue,
-                      supportsRange(minimum: (attribute(bar, kAXMinValueAttribute) as? NSNumber)?.doubleValue,
+                      canProbe(minimum: (attribute(bar, kAXMinValueAttribute) as? NSNumber)?.doubleValue,
                                     maximum: (attribute(bar, kAXMaxValueAttribute) as? NSNumber)?.doubleValue,
                                     value: value, safari: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Safari") else { return nil }
                 var windowPID: pid_t = 0, barPID: pid_t = 0
@@ -74,7 +84,8 @@ struct AccessibleScrollBar: @unchecked Sendable {
                 guard AXUIElementIsAttributeSettable(bar, kAXValueAttribute as CFString, &writable) == .success,
                       writable.boolValue else { return nil }
                 AXUIElementSetMessagingTimeout(bar, 0.12)
-                return Self(element: bar, value: value, app: app, originalHit: hit, scrollArea: current)
+                return Self(element: bar, value: value, viewport: windowBounds(current),
+                            maximum: (attribute(bar, kAXMaxValueAttribute) as? NSNumber)?.doubleValue, app: app, originalHit: hit, scrollArea: current)
             }
             node = related(current, kAXParentAttribute)
         }
