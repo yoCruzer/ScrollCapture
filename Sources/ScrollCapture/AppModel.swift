@@ -23,12 +23,14 @@ final class AppModel: ObservableObject {
     @Published var copyOnFinish = UserDefaults.standard.bool(forKey: "copyTextOnFinish") {
         didSet {
             if !copyOnFinish { requestedCopy = nil; copyRevision = UUID() }
-            UserDefaults.standard.set(copyOnFinish, forKey: "copyTextOnFinish")
+            if board === NSPasteboard.general {
+                UserDefaults.standard.set(copyOnFinish, forKey: "copyTextOnFinish")
+            }
         }
     }
     private var recognition: Task<Void,Never>?
     private var textAttempt = UUID()
-    private let board: NSPasteboard
+    let board: NSPasteboard
     @Published var busy = false
     @Published var running = false
     @Published var finishing = false
@@ -69,6 +71,7 @@ final class AppModel: ObservableObject {
     private var activeRegion: CGRect?
     private var activeScale: CGFloat = 1
     private var acceptedAt: Double = 0
+    private let handoff = SelectionHandoff()
     private var overlay: QuickSelection?
     private var startWhenReady = false
     private var wantsText = false
@@ -163,10 +166,13 @@ final class AppModel: ObservableObject {
         let codes: [UInt32?] = [UInt32(kVK_ANSI_S),UInt32(kVK_ANSI_D),nil]
         guard codes.indices.contains(shortcut) else { shortcut = 0; return }
         if !hotKey.configure(keyCode:codes[shortcut]) { status = "快捷键注册失败，请选择另一个组合。" }
-        UserDefaults.standard.set(shortcut,forKey:"shortcut")
+        if board === NSPasteboard.general {
+            UserDefaults.standard.set(shortcut,forKey:"shortcut")
+        }
     }
     func quickCapture() {
         if let overlay { overlay.end(nil); return }
+        if handoff.pending { cancel(); status = "已取消本次框选。"; return }
         if running { togglePause(); return }
         guard !busy, !gateRunning, !selecting, !needsDiscardConfirmation else { showMain(); return }
         guard let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current,
@@ -192,8 +198,9 @@ final class AppModel: ObservableObject {
             NSApp.windows.first(where: { $0.title == "ScrollCapture" })?.orderOut(nil)
             overlay = QuickSelection(frame:frame,pixels:CGSize(width:cfg.width,height:cfg.height),willCopy:copy != nil) { [weak self] rect in
                 guard let self, generation == token else { return }
+                let input = overlay?.input
                 overlay = nil; busy = false
-                guard let rect, front.isActive, ScreenSource.isCurrent(target) else {
+                guard let rect, let input, front.isActive, ScreenSource.isCurrent(target) else {
                     status = "已取消框选或目标变化。请框选至少 32 × 64 像素。"; return
                 }
                 let cocoa = CGRect(x:frame.minX+rect.minX*frame.width/CGFloat(cfg.width),
@@ -211,6 +218,7 @@ final class AppModel: ObservableObject {
                     }
                 }
                 selectionChanged()
+                handoff.begin(input)
                 session = nil; selected = target.windowID; region = rect; quickTarget = target
                 let pending = generation
                 Task {
@@ -394,6 +402,12 @@ final class AppModel: ObservableObject {
         }
         catch { status = error.localizedDescription }
     }
+    private func checkHandoff() -> Bool {
+        guard handoff.pending, !handoff.valid(.current()) else { return true }
+        cancel()
+        status = "检测到用户操作，已取消自动采集。请重新框选。"
+        return false
+    }
     func start(fromGate: Bool = false, automaticText: Bool = false, copyIntent: Int? = nil) async {
         guard !busy, !running, !gateRunning || fromGate,
               let snapshotWindow = quickTarget ?? snapshotWindow, snapshotWindow.windowID == selected else { return }
@@ -425,6 +439,7 @@ final class AppModel: ObservableObject {
             guard let owner = snapshotWindow.owningApplication?.processID,
                   let window = fresh.first(where: { $0.windowID == snapshotWindow.windowID }),
                   window.owningApplication?.processID == owner, window.frame == snapshotWindow.frame else { throw CaptureError.geometryChanged }
+            guard checkHandoff() else { return }
             if direct, window.owningApplication?.processID != NSWorkspace.shared.frontmostApplication?.processIdentifier {
                 throw CaptureError.geometryChanged
             }
@@ -432,6 +447,7 @@ final class AppModel: ObservableObject {
             source = live; session = engine; resumeTime = -.infinity; lastTime = -Double.infinity; lastSequence = 0; startupSuspensions = 0; metadata = nil; overlapDeadline = nil
             try await live.start()
             guard token == generation else { await live.stop(); return }
+            guard checkHandoff() else { return }
             streamEnded = false; running = true; paused = false; unresolved = false; selecting = false; confirmedHeight = 0; seams = 0
             automaticNotice = nil
             exportRange = nil; trimTop = 0; trimBottom = 0
@@ -465,6 +481,7 @@ final class AppModel: ObservableObject {
                 do {
                     for try await frame in live.frames {
                         guard !Task.isCancelled, token == self.generation else { break }
+                        guard self.checkHandoff() else { break }
                         guard frame.time.isFinite, frame.time > self.lastTime else { continue }
                         self.lastTime = frame.time
                         let dropped = self.lastSequence > 0 && frame.sequence != self.lastSequence + 1
@@ -499,6 +516,7 @@ final class AppModel: ObservableObject {
                                 }
                             })
                             guard token == self.generation, !Task.isCancelled else { break }
+                            guard self.checkHandoff() else { break }
                             self.metric("height",coverage.height)
                             self.showCoverage(coverage, frame: cropped, time: frame.time,
                                               activeAttempt: frameAttempt == self.attempt && !self.paused)
@@ -524,7 +542,7 @@ final class AppModel: ObservableObject {
             let oldSource = source
             source = nil; session = nil
             await oldSource?.stop()
-            if token == generation && direct { showMain() }
+            if token == generation && direct { handoff.clear(); showMain() }
         }
     }
     private func waitForFirstFrame() {
@@ -598,7 +616,7 @@ final class AppModel: ObservableObject {
         unresolved = false
         if coverage.appended > 0 { acceptedAt = time }
         if startWhenReady {
-            startWhenReady = false; startAutomatic(); return
+            startWhenReady = false; startAutomatic(); handoff.clear(); return
         }
         if coverage.seams == 0 {
             status = "已截首屏。请在目标正文上滚动；若“预览”已显示整张长图，请先放大到实际大小再开始。"
@@ -697,6 +715,7 @@ final class AppModel: ObservableObject {
         if board !== NSPasteboard.general { board.releaseGlobally() }
     }
     func stopAutomatic() {
+        handoff.clear()
         startWhenReady = false
         scrollDriver.stop()
         if automatic { automaticNotice = reachedEnd ? "已到当前滚动区域末尾" : "自动滚动已停止。" }

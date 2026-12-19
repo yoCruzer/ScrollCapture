@@ -2,12 +2,13 @@ import SwiftUI
 import AppKit
 
 // Use the same device-only policy for a selected passage and the full result.
-private final class PassageView: NSTextView {
+final class PassageView: NSTextView {
+    var copyBoard: NSPasteboard?
     override func copy(_ sender: Any?) {
         let range = selectedRange()
         guard range.length > 0, NSMaxRange(range) <= (string as NSString).length else { return }
         let text = (string as NSString).substring(with: range)
-        let board = NSPasteboard.general
+        guard let board = copyBoard else { return }
         board.prepareForNewContents(with: [.currentHostOnly])
         board.setString(text, forType: .string)
     }
@@ -22,10 +23,12 @@ private final class PassageView: NSTextView {
 
 struct TextPreview: NSViewRepresentable {
     let text: String
+    let board: NSPasteboard
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         let view = PassageView(frame: scroll.bounds)
+        view.copyBoard = board
         view.isEditable = false; view.isSelectable = true; view.isRichText = false
         view.isAutomaticLinkDetectionEnabled = false; view.isContinuousSpellCheckingEnabled = false
         view.isGrammarCheckingEnabled = false; view.isAutomaticTextCompletionEnabled = false

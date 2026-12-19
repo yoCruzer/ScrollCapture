@@ -141,7 +141,7 @@ struct MainView: View {
             }
             Button("截图提取文字") {
                 model.regionScreenshot()
-                model.extractText(copyIfUnchanged:model.copyOnFinish ? NSPasteboard.general.changeCount : nil)
+                model.extractText(copyIfUnchanged:model.copyOnFinish ? model.board.changeCount : nil)
             }.disabled(model.busy)
             Button(model.region == nil ? "截取整个窗口" : "截取所选区域") { model.regionScreenshot() }
                 .disabled(model.busy)
@@ -252,7 +252,7 @@ struct MainView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .textBackgroundColor))
                 if hasResult, model.showText, let result = model.reading {
-                    TextPreview(text: result.text).clipShape(RoundedRectangle(cornerRadius: 14))
+                    TextPreview(text: result.text, board: model.board).clipShape(RoundedRectangle(cornerRadius: 14))
                 } else if let bitmap = model.bitmap {
                     if model.selecting {
                         RegionPreview(raster: bitmap, image: model.previewImage, region: $model.region).padding(16).disabled(model.busy || model.gateRunning)

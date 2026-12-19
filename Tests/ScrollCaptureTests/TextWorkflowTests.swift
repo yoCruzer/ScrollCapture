@@ -20,7 +20,9 @@ final class TextWorkflowTests: XCTestCase {
         defer { board.releaseGlobally() }
         let model = AppModel(board:board)
         let previous = UserDefaults.standard.object(forKey:"copyTextOnFinish")
-        defer { UserDefaults.standard.set(previous, forKey:"copyTextOnFinish") }
+        defer {
+            XCTAssertEqual(UserDefaults.standard.object(forKey:"copyTextOnFinish") as? Bool, previous as? Bool)
+        }
         model.copyOnFinish = true
         model.bitmap = try image()
         board.setString("seed", forType:.string)

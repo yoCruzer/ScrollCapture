@@ -20,6 +20,25 @@ final class RegistrationTests: XCTestCase, @unchecked Sendable {
         }
         return try Raster(width: width, height: height, bytes: bytes)
     }
+    func testOneThreeTenAndTwentyScreensAgainstWorldCoordinates() async throws {
+        for count in [1,3,10,20] {
+            let session = try CaptureSession()
+            let last = (count - 1) * 160
+            var origin = 0
+            while true {
+                let result = try await session.accept(viewport(at:origin))
+                XCTAssertEqual(result.position, origin)
+                XCTAssertEqual(result.height, origin + 160)
+                if origin == last { break }
+                origin = min(last, origin + 73)
+            }
+            _ = await session.seal()
+            let image = try await session.read(y:0, height:count * 160)
+            XCTAssertEqual(image, try viewport(at:0,height:count * 160))
+            let closed = await session.cancel()
+            XCTAssertTrue(closed)
+        }
+    }
     func testTwentySeamsAndMicroMotionAgainstIndependentTruth() async throws {
         let session = try CaptureSession()
         for i in 0...24 { _ = try await session.accept(viewport(at: i*31)) }

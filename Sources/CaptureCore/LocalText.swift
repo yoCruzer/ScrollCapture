@@ -63,7 +63,9 @@ public enum LocalText {
     static func plan(width: Int, range: Range<Int>, read: Read) async throws -> [Reading.Part] {
         guard width > 0, width <= 16384, !range.isEmpty, range.lowerBound >= 0,
               range.count <= 128_000_000 / width else { throw Failure.capacity }
-        let step = min(2000, 6_000_000 / width)
+        // Aim for ~1 MP on narrow text and retain at least 1280 rows of
+        // context on normal windows, subject to the existing wide-image cap.
+        let step = min(2000, max(1280, 960_000 / width), 6_000_000 / width)
         var start = range.lowerBound, before = 0, parts = [Reading.Part]()
         while start < range.upperBound {
             try Task.checkCancellation()
@@ -120,43 +122,15 @@ public enum LocalText {
         return assemble(parts)
     }
 
-    static func assemble(_ parts: [Reading.Part]) -> Reading {
-        var selected = [TextLine](), review = false
-        for i in parts.indices {
-            let p = parts[i]
-            guard let lines = p.lines else { continue }
-            for line in lines {
-                let owned = (CGFloat(p.rows.lowerBound)..<CGFloat(p.rows.upperBound)).contains(line.box.midY)
-                if owned { selected.append(line); continue }
-                // The other tile owns this location. If it missed the line or its
-                // box drifted over the boundary, keep a candidate and require review.
-                let neighbor = line.box.midY < CGFloat(p.rows.lowerBound) ? i-1 : i+1
-                guard parts.indices.contains(neighbor) else { review = true; selected.append(line); continue }
-                let other = parts[neighbor]
-                let matches = (other.lines ?? []).filter { candidate in
-                    let intersection = candidate.box.intersection(line.box)
-                    return !intersection.isNull && intersection.height > min(candidate.box.height,line.box.height)*0.6
-                        && intersection.width > min(candidate.box.width,line.box.width)*0.6
-                }
-                if matches.count == 1, let match = matches.first, match.text == line.text,
-                   (CGFloat(other.rows.lowerBound)..<CGFloat(other.rows.upperBound)).contains(match.box.midY) { continue }
-                review = true
-                if neighbor > i || matches.count != 1 || matches.first?.text != line.text { selected.append(line) }
-            }
-            if i > 0, p.input.lowerBound < p.rows.lowerBound {
-                let seam = CGFloat(p.rows.lowerBound)
-                let previous = parts[i-1].lines ?? []
-                if lines.contains(where: { a in
-                    a.box.midY >= seam && previous.contains { b in b.box.midY < seam && b.box.intersects(a.box) }
-                }) { review = true }
-            }
-        }
-        let ordered = selected.sorted { $0.box.midY == $1.box.midY ? $0.box.minX < $1.box.minX : $0.box.midY < $1.box.midY }
-        // Vision often returns one observation per language or column within a
-        // single visual line. Group by vertical overlap before ordering left to right.
-        var rows = [String](), group = [TextLine]()
-        func render(_ items: [TextLine]) -> String {
-            items.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: " ")
+    // Context from two requests can describe one printed row with different
+    // word boundaries. Compare complete rows only when both horizontal extents
+    // and the vertical location agree. Never normalize the delivered string.
+    private static func visualRows(_ lines: [TextLine]) -> [TextLine] {
+        let ordered = lines.sorted { $0.box.midY == $1.box.midY ? $0.box.minX < $1.box.minX : $0.box.midY < $1.box.midY }
+        var rows = [TextLine](), group = [TextLine]()
+        func render(_ items: [TextLine]) -> TextLine {
+            let text = items.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator:" ")
+            return TextLine(text, items.reduce(CGRect.null) { $0.union($1.box) })
         }
         for line in ordered {
             if let anchor = group.first {
@@ -169,6 +143,54 @@ public enum LocalText {
             group.append(line)
         }
         if !group.isEmpty { rows.append(render(group)) }
+        return rows
+    }
+
+    private static func overlaps(_ a: TextLine, _ b: TextLine) -> Bool {
+        let box = a.box.intersection(b.box)
+        return !box.isNull && box.height > min(a.box.height,b.box.height)*0.6
+            && box.width > min(a.box.width,b.box.width)*0.6
+    }
+
+    private static func sameRow(_ a: TextLine, _ b: TextLine) -> Bool {
+        let tolerance = max(2, min(a.box.height,b.box.height) * 0.4)
+        guard abs(a.box.minX-b.box.minX) <= tolerance, abs(a.box.maxX-b.box.maxX) <= tolerance,
+              abs(a.box.midY-b.box.midY) <= tolerance else { return false }
+        return a.text.filter { !$0.isWhitespace } == b.text.filter { !$0.isWhitespace }
+    }
+
+    static func assemble(_ parts: [Reading.Part]) -> Reading {
+        let grouped = parts.map { visualRows($0.lines ?? []) }
+        var selected = [TextLine](), review = false
+        for i in parts.indices {
+            let p = parts[i]
+            let lines = grouped[i]
+            for line in lines {
+                let owned = (CGFloat(p.rows.lowerBound)..<CGFloat(p.rows.upperBound)).contains(line.box.midY)
+                if owned { selected.append(line); continue }
+                // The other tile owns this location. If it missed the line or its
+                // box drifted over the boundary, keep a candidate and require review.
+                let neighbor = line.box.midY < CGFloat(p.rows.lowerBound) ? i-1 : i+1
+                guard parts.indices.contains(neighbor) else { review = true; selected.append(line); continue }
+                let other = parts[neighbor]
+                let matches = grouped[neighbor].lazy.filter { overlaps($0,line) }.prefix(2)
+                guard matches.count == 1, let match = matches.first, sameRow(match, line),
+                      lines.lazy.filter({ overlaps($0,match) }).prefix(2).count == 1 else {
+                    review = true; selected.append(line); continue
+                }
+                if (CGFloat(other.rows.lowerBound)..<CGFloat(other.rows.upperBound)).contains(match.box.midY) { continue }
+                review = true
+                if neighbor > i { selected.append(line) }
+            }
+            if i > 0, p.input.lowerBound < p.rows.lowerBound {
+                let seam = CGFloat(p.rows.lowerBound)
+                let previous = grouped[i-1]
+                if lines.contains(where: { a in
+                    a.box.midY >= seam && previous.contains { b in b.box.midY < seam && b.box.intersects(a.box) }
+                }) { review = true }
+            }
+        }
+        let rows = selected.sorted { $0.box.midY < $1.box.midY }.map(\.text)
         return Reading(parts: parts, text: rows.joined(separator: "\n"), review: review)
     }
 }

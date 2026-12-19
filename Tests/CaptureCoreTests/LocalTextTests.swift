@@ -10,6 +10,29 @@ final class LocalTextTests: XCTestCase, @unchecked Sendable {
             .init("记录",.init(x:10,y:45,width:45,height:20))])])
         XCTAssertEqual(r.text,"记录 ROOM\n记录")
     }
+    func testSplitAndUnsplitSeamRequiresSameWordsAndLocation() {
+        let full = TextLine("城市 ROOM", .init(x:10,y:105,width:130,height:20))
+        func joined(_ value:String, x:Int = 70) -> Reading {
+            LocalText.assemble([.init(rows:0..<100,input:0..<180,lines:[full]),
+                                .init(rows:100..<220,input:20..<220,lines:[
+                                    .init("城市", .init(x:10,y:105,width:50,height:20)),
+                                    .init(value, .init(x:x,y:106,width:70,height:20))])])
+        }
+        XCTAssertEqual(joined("ROOM").text,"城市 ROOM")
+        XCTAssertTrue(joined("ROOM").canDeliver)
+        XCTAssertTrue(joined("RO0M").review)
+        XCTAssertTrue(joined("ROOM",x:110).review)
+        XCTAssertTrue(joined("RO0M").text.contains("ROOM"))
+        XCTAssertTrue(joined("RO0M").text.contains("RO0M"))
+    }
+    func testOneNeighborCannotConsumeTwoRepeatedObservations() {
+        func line(_ y:Int) -> TextLine { .init("X",.init(x:10,y:y,width:90,height:20)) }
+        let r = LocalText.assemble([.init(rows:0..<100,input:0..<180,lines:[line(110),line(122)]),
+                                    .init(rows:100..<220,input:20..<220,lines:[line(116)])])
+        XCTAssertTrue(r.review)
+        XCTAssertFalse(r.canDeliver)
+        XCTAssertEqual(r.text,"X\nX\nX")
+    }
     func testDisjointRepeatsAndDrift() {
         func line(_ s: String, _ y: Int) -> TextLine { .init(s, CGRect(x: 10,y:y,width:80,height:20)) }
         func merge(_ a: [TextLine], _ b: [TextLine]) -> Reading {

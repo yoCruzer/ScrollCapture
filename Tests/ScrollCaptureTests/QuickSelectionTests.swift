@@ -1,7 +1,28 @@
 import XCTest
+import AppKit
 @testable import ScrollCapture
 
 final class QuickSelectionTests: XCTestCase {
+    @MainActor func testInputBeforeFirstFrameInvalidatesSelection() async {
+        let step = SelectionHandoff()
+        let input = SelectionInput(counts:[1,2,3], pointer:.zero)
+        step.begin(input)
+        XCTAssertTrue(step.valid(input))
+        XCTAssertFalse(step.valid(.init(counts:[2,2,3], pointer:.zero)))
+        XCTAssertFalse(step.valid(.init(counts:[1,2,3], pointer:.init(x:1,y:0))))
+        step.clear()
+        XCTAssertFalse(step.valid(input))
+    }
+    @MainActor func testPassageSelectionUsesInjectedBoard() async {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let view = PassageView(frame:.zero)
+        view.copyBoard = board
+        view.string = "仅复制中间两字"
+        view.setSelectedRange(NSRange(location:3,length:2))
+        view.copy(nil)
+        XCTAssertEqual(board.string(forType:.string),"中间")
+    }
     func testSafariZeroPositionIsOnlyAProbe() {
         XCTAssertTrue(AccessibleScrollBar.canProbe(minimum:0, maximum:0, value:0, safari:true))
         XCTAssertFalse(AccessibleScrollBar.canProbe(minimum:0, maximum:0, value:0, safari:false))

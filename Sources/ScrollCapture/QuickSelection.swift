@@ -1,12 +1,35 @@
 import AppKit
 import ScreenCaptureKit
 
+// Event counts only. No key codes, characters or typed text are retained.
+// The initial screenshot can arrive well after the overlay has disappeared.
+struct SelectionInput: Equatable {
+    let counts: [UInt32]
+    let pointer: CGPoint?
+    static func current() -> Self {
+        let events: [CGEventType] = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown,
+                                     .otherMouseDown, .scrollWheel, .leftMouseDragged]
+        return Self(counts:events.map { CGEventSource.counterForEventType(.combinedSessionState, eventType:$0) },
+                    pointer:CGEvent(source:nil)?.location)
+    }
+}
+
+@MainActor
+final class SelectionHandoff {
+    private var baseline: SelectionInput?
+    var pending: Bool { baseline != nil }
+    func begin(_ input: SelectionInput) { baseline = input }
+    func clear() { baseline = nil }
+    func valid(_ input: SelectionInput) -> Bool { baseline == input && input.pointer != nil }
+}
+
 /// Draw directly over the target. No screen-wide bitmap, saved window names or
 /// synthetic mouse movement. Cocoa space is converted only once, at mouse-up.
 @MainActor
 final class QuickSelection: NSPanel {
     override var canBecomeKey: Bool { true }
     private var reply: ((CGRect?) -> Void)?
+    private(set) var input: SelectionInput?
     private var timeout: Task<Void,Never>?
 
     init(frame: CGRect, pixels: CGSize, willCopy: Bool, completion: @escaping (CGRect?) -> Void) {
@@ -41,14 +64,19 @@ final class QuickSelection: NSPanel {
     }
     override func cancelOperation(_ sender: Any?) { end(nil) }
     func end(_ selection: CGRect?) {
-        let callback = reply; reply = nil
-        timeout?.cancel(); timeout = nil
+        timeout?.cancel()
         orderOut(nil)
-        guard let selection else { callback?(nil); return }
-        // WindowServer can still report the panel during its mouseUp dispatch.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))
-            callback?(selection)
+        guard let selection else {
+            let callback = reply; reply = nil; input = nil
+            callback?(nil); return
+        }
+        input = .current()
+        // Keep cancellation live during the WindowServer transition.
+        timeout = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            guard let self, let callback = reply else { return }
+            reply = nil
+            callback(input == .current() ? selection : nil)
         }
     }
 }
