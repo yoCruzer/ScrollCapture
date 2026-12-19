@@ -228,3 +228,41 @@ V2 起点 af03655 与远端一致。macOS 27.3 arm64、Xcode 27.2、Swift 6.4.2�
 ## 2026-12-19　M2 核验和 M3 工作区
 
 2290e65，实际 arm64 App --verify-first-screen，1×，首帧 191 ms，发送/收到/验证 5/5/5，无预滚，高 1263 px，最大通道误差 0。M3 受控外部 NSScrollView（0…1 可写范围）+ 快捷键 + 反向框选曾因选区靠近圆角导致停顿，保留严格匹配。避开两侧圆角后，839×799，首帧请求至 7999 px 图文结果 17.182 s，结束后识别 1.227 s。隔离剪贴板，未核对该次自动复制和逐行真值。锁屏后重试未投递。已修复撤销复制、失焦、遮挡、分片收尾标记以及中英同行顺序。Safari 0/0 只允许起步探测，待真实复测。swift test -c release --disable-sandbox --jobs 4 --filter 'QuickSelectionTests|TextWorkflowTests|RecoveryExportTests|LocalTextTests|WorkflowTests'，32 PASS，0 FAIL，0 SKIP。首轮 Vision 等待显著，需单独核对。M4 尚未验收。
+
+## 2026-12-19　M4 · build 6 部分试用
+
+候选 `702d11a05a1873535b74a6b992a3f2a18803304b`，树及四项 SHA-256 见 [STATUS](STATUS.md)。交付时复核 macOS 27.3、arm64、Xcode 27.3 27C47、Swift 6.4.4。与早期记录分列。单个 Draft PR #3，未合并。VCP 无写入或构建。仅参考计划列出的 VCP 444be8d 本地 Vision、坐标、边界复核、取消经验，独立 Swift 实现，无跨仓代码依赖。
+
+- 审查和修复。ac85d0d 后独立只读审查发现松开鼠标至首帧有接管空档、隔离板误用，复审发现两行同文可能映射到相邻段同一个框、隔离模式可改偏好。加入事件计数检查、可撤销延迟、统一注入、只在系统板存偏好、双向唯一匹配。修后只读复核通过。分段无法核对时保留候选并标记，不自动复制。
+- 命令。复核工作树运行 `swift test -c release --disable-sandbox --jobs 4`，26 + 39 = 65 PASS，0 FAIL，0 SKIP。最后收紧偏好写入后加 `--filter 'TextWorkflowTests|QuickSelectionTests|LocalTextTests.testOneNeighbor|LocalTextTests.testSplit'`，10 PASS。随后相同 Release 测试包在下述进程限制下 26 + 39 = 65 PASS，0 FAIL，0 SKIP，不重复计数。注册测试覆盖 1、3、10、20 屏世界坐标独立真值、回滚、周期、固定层、空白和预算。
+- 打包。干净树 `SCROLLCAPTURE_V2_BUILD=1 bash Scripts/build-app.sh` 和追加 `intel`，`ditto -c -k --keepParent`，独立目录 `ditto -x -k`。两包 `codesign --verify --strict`、`lipo -archs`、`xcrun vtool -show-build`、`cmp` 对照可执行文件及 `python3 Scripts/source-manifest.py`、`shasum -a 256` 通过。最低 15.0，com.yocruzer.ScrollCapture，ad hoc。x86_64 有工具链弃用警告。没有替换安装、改系统权限、发布或公证。
+
+### O1 / O4 / O5 · 可复现的独立合成回放
+
+在本机 Swift 构建布局下执行以下命令。进程配置仅约束测试子进程 IP，不更改系统网络，不保证 OS 服务进程也断网。对回环地址的独立 connect 探针返回 EPERM。实际机器物理断网 NOT_RUN。
+
+```sh
+d=$(mktemp -d)
+lib="$PWD/.build/release"
+swiftc -swift-version 6 -parse-as-library -O -I "$lib" "$lib/CaptureCore.o" Tools/OfflineReplay.swift -o "$d/offline"
+printf '%s\n' '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(deny network-inbound (local ip "*:*"))' > "$d/deny.sb"
+/usr/bin/time -l sandbox-exec -f "$d/deny.sb" "$d/offline"
+for target in ScrollCaptureTests CaptureCoreTests; do
+    sandbox-exec -f "$d/deny.sb" "$(xcrun -find xctest)" "$lib/$target.xctest"
+done
+```
+
+839×799 视口，18 次接缝，7999 px，原始位图独立生成。六轮逐像素一致，每轮 200 行忽略空白后逐行一致，重复两次、负数、首尾、编号均符合，关闭成功。秒数如下。进程首轮未清缓存。总计包括回放、对照和 OCR，不含实际桌面输入、首帧和剪贴板。
+
+| 轮次 | 1 | 2 | 3 | 4 | 5 | 6 | 后五中位 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| OCR | 26.840 | 1.700 | 1.696 | 1.702 | 1.696 | 1.697 | 1.697 |
+| 总计 | 27.087 | 1.964 | 1.947 | 1.951 | 1.945 | 1.947 | 1.947 |
+
+原始 2000 px 策略在同一 839 宽样本有 17 行差异，交界拆框导致复核。加入同行处理后差异降至 6。用 2000/1600/1280/1024 对 839/780/850 三种宽度作分段对比，1280 的三组分别 0/1/0 行差异，780 宽差异在第 37 行。此对照只测 OCR，另一次去掉侧边标尺后的 756 宽合成回放在配准阶段失败，未推进，未降低唯一性要求。连续白边和高度重复排版仍可能暂停。不能由特定字号的结果推断任意文章的准确率。
+
+### O2 / O3 / O6–O8 · 已验与限制
+
+- 源码、Package.swift、`otool -L`、`nm -u`、包内文件和签名检查无应用网络 API、第三方包及额外可执行文件。测试机网络状态不变。临时回环监听验证 `lsof -nP -a -p PID -i -Fn` 可见 1 项，随后关闭。仅对新建合成回放进程采样 107 次、最终 App 启动至失败退出 3 次，均未见 IP 套接字。回放另六轮均逐行、逐像素一致。短时请求、系统代理 DNS、其他系统服务、完整 App 工作流未充分观测。无网络 entitlement 不能证明系统封网。
+- 临时文件 0600，写前 unlink。独立测试进程提交首屏后直接 _exit(42)，目录文件数 0。另一个进程仅对自身设 RLIMIT_FSIZE 为 170 行，第二次提交写入超限，捕获 storage，160 行原前缀逐像素保留、关闭成功，目录文件数 0。实际填满系统盘 NOT_RUN。双会话、复制撤销、裁剪、部分结果、取消和重试有自动回归。六轮回放进程 RSS 峰值 533774336 B，单轮像素文件逻辑长度最高 26844644 B，物理磁盘峰值未测。会话最多 128 MP，单帧 8 MP，4096 条带，自动 80 步/120 秒，会话 600 秒。
+- 真实桌面。早期 M1/M2 证据见上。工作区 M3 在外部受控窗口从首屏走到末行，原 OCR 结果有歧义，未证实自动粘贴。锁屏后快捷键测试宿主不能成为前台。build 6 `ScrollCapture.app/Contents/MacOS/ScrollCapture --verify-native-text` 正常环境和加 `sandbox-exec -f` 各 1 FAIL，均报窗口几何或缩放变化，未到 OCR。未解锁、未修改 TCC。最终快捷键至粘贴、Safari 首屏三接缝与末行、O1 完整 App 重开、授权拒绝、真实键鼠接管与延迟加载、最终普通/紧凑界面、Retina、跨屏、Intel、最低系统和端到端 1+5 性能 NOT_RUN。无 Owner 反馈。保持 BLOCKED_ENVIRONMENT。

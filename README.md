@@ -1,6 +1,6 @@
 # ScrollCapture
 
-当前分支规划完全离线的自动滚动截图与文字提取。参见 [V2 开发计划](Docs/OFFLINE_OCR_V2.md)、[可直接复制的 /goal](Docs/OFFLINE_OCR_GOAL.txt) 和 [当前进度](Docs/STATUS.md)。下方能力与包为 V1 历史基线。
+V2 build 6 提供本地滚动截图和中英文识别，当前可部分试用。[打开试用单](Docs/V2_TRIAL.md)。参见 [V2 开发计划](Docs/OFFLINE_OCR_V2.md)、[可直接复制的 /goal](Docs/OFFLINE_OCR_GOAL.txt) 和 [当前进度](Docs/STATUS.md)。下方能力与包为 V1 历史基线。
 
 ## V1
 
