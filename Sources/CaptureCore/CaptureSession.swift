@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 public struct Coverage: Sendable, Equatable {
     public let position: Int
@@ -10,9 +11,10 @@ public struct Coverage: Sendable, Equatable {
 
 /// Serialized engine + immutable strips. A failed frame never mutates the confirmed ledger.
 public actor CaptureSession {
-    private struct Strip { let y: Int; let height: Int; let url: URL }
-    private let directory: URL
-    private var strips: [Strip] = []
+    // A single unlinked file contains only committed RGBA rows. No screenshot
+    // pathname survives a crash. The kernel closes the descriptor on process exit.
+    private let handle: FileHandle
+    private var stripCount = 0
     private var previous: Raster?
     private var position = 0
     private var height = 0
@@ -24,10 +26,12 @@ public actor CaptureSession {
 
     public init(root: URL = FileManager.default.temporaryDirectory, maxPixels: Int = 128_000_000) throws {
         self.maxPixels = maxPixels
-        directory = root.appendingPathComponent("ScrollCapture-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let file = root.appendingPathComponent("ScrollCapture-\(UUID().uuidString).tmp")
+        let fd = Darwin.open(file.path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw CaptureError.storage }
+        guard unlink(file.path) == 0 else { Darwin.close(fd); throw CaptureError.storage }
+        handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
-    deinit { try? FileManager.default.removeItem(at: directory) }
 
     public func accept(_ frame: Raster, permit: CommitPermit = CommitPermit(), checkFreshness: @Sendable () throws -> Void = {}) throws -> Coverage {
         try permit.check()
@@ -59,7 +63,7 @@ public actor CaptureSession {
         let history = try read(y: nextPosition, height: known)
         try Registration.validate(history, y: 0, frame, y: 0, rows: known)
         let added = max(0, nextPosition + frame.height - height)
-        guard width * (height + added) <= maxPixels, strips.count < 4096 else { throw CaptureError.resourceLimit }
+        guard width * (height + added) <= maxPixels, stripCount < 4096 else { throw CaptureError.resourceLimit }
         return try permit.commit {
             try checkFreshness()
             if added > 0 { try append(frame.crop(y: frame.height-added, height: added), at: height) }
@@ -69,22 +73,23 @@ public actor CaptureSession {
         }
     }
     private func append(_ raster: Raster, at y: Int) throws {
-        let url = directory.appendingPathComponent("\(strips.count).rgba")
-        try Data(raster.bytes).write(to: url, options: .atomic)
-        strips.append(Strip(y: y, height: raster.height, url: url))
+        guard !closed else { throw CancellationError() }
+        let offset = UInt64(y * raster.width * 4)
+        do {
+            try handle.seek(toOffset: offset)
+            try handle.write(contentsOf: Data(raster.bytes))
+            stripCount += 1
+        } catch {
+            try? handle.truncate(atOffset: offset)
+            throw CaptureError.storage
+        }
     }
     public func read(y: Int, height h: Int) throws -> Raster {
         guard !closed, width > 0, y >= 0, h > 0, y <= height, h <= height - y, h <= 65_536, h <= 40_000_000 / width else { throw CaptureError.invalidImage }
-        var bytes = [UInt8](); bytes.reserveCapacity(width*h*4)
-        for strip in strips where strip.y < y+h && strip.y+strip.height > y {
-            let start = max(y,strip.y)-strip.y, end = min(y+h,strip.y+strip.height)-strip.y
-            let handle = try FileHandle(forReadingFrom: strip.url)
-            defer { try? handle.close() }
-            try handle.seek(toOffset: UInt64(start*width*4))
-            guard let data = try handle.read(upToCount: (end-start)*width*4), data.count == (end-start)*width*4 else { throw CaptureError.storage }
-            bytes.append(contentsOf: data)
-        }
-        return try Raster(width: width, height: h, bytes: bytes)
+        let count = width*h*4
+        try handle.seek(toOffset: UInt64(y*width*4))
+        guard let bytes = try handle.read(upToCount: count), bytes.count == count else { throw CaptureError.storage }
+        return try Raster(width: width, height: h, bytes: Array(bytes))
     }
     public func dimensions() -> (width: Int, height: Int) { (width,height) }
     @discardableResult public func seal() -> Int { sealed = true; previous = nil; return seams }
@@ -123,5 +128,9 @@ public actor CaptureSession {
         try fm.moveItem(at:stage,to:destination)
         return destination
     }
-    public func cancel() { closed = true; previous = nil; try? FileManager.default.removeItem(at: directory); strips = [] }
+    @discardableResult public func cancel() -> Bool {
+        if closed { return true }
+        closed = true; previous = nil
+        do { try handle.close(); return true } catch { return false }
+    }
 }

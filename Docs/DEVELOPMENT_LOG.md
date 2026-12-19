@@ -216,3 +216,7 @@ macOS 27.0.1 arm64、Xcode 27.2、Swift 6.4.2、当前显示 scale 1。从公网
 ## 2026-12-19　M0 基线
 
 V2 起点 af03655 与远端一致。macOS 27.3 arm64、Xcode 27.2、Swift 6.4.2、24 GiB 可用。V1 7f05299 两份 ZIP 的 shasum -a 256 与原记录一致，保留原包。在私有临时目录独立解包，codesign --verify --strict 通过，/usr/bin/time -l ScrollCapture.app/Contents/MacOS/ScrollCapture --verify-native-fixture，1 PASS。首帧 192 ms，内置宿主移动 5 次，488×1008，PNG 256575 B，最大通道误差 0，含启动退出 2.60 s，峰值 RSS 172965888 B。未测手工点击时间。新增白底 200 行离线页面，34/167 同文，72 含负数，第 200 行为尾标，#gap 含长空白。当前条带临时落盘、剪贴板和自动投递需复核。
+
+## 2026-12-19　M1 工作区验证
+
+同 M0 环境。swift test -c release --disable-sandbox --jobs 4 --filter 'LocalTextTests|TextWorkflowTests|WorkflowTests|RecoveryExportTests|CaptureInteractionTests' 33 PASS、0 FAIL、0 SKIP。其中真实中英 Vision 首轮 19.536 s，后续 0.166 s，进程缓存状态不保证。独立只读审查指出边缘单侧观察被丢、跨段漂移未预警和非空图段零观察可放行。已在合并前检查几何与所属段、非均匀零观察转失败，配对回归通过；复制范围文案已修。受测工作区随本次提交固定。

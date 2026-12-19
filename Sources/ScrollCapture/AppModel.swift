@@ -17,6 +17,15 @@ final class AppModel: ObservableObject {
         if cachedPreview == nil { cachedPreview = try? bitmap?.image() }
         return cachedPreview
     }
+    @Published var reading: Reading?
+    @Published var readingNow = false
+    @Published var showText = false
+    @Published var copyOnFinish = UserDefaults.standard.bool(forKey: "copyTextOnFinish") {
+        didSet { UserDefaults.standard.set(copyOnFinish, forKey: "copyTextOnFinish") }
+    }
+    private var recognition: Task<Void,Never>?
+    private var textAttempt = UUID()
+    private let board: NSPasteboard
     @Published var busy = false
     @Published var running = false
     @Published var finishing = false
@@ -34,7 +43,7 @@ final class AppModel: ObservableObject {
     @Published var trimBottom = 0
     @Published private(set) var sealedWidth = 0
     @Published private(set) var resultDelivered = false
-    var needsDiscardConfirmation: Bool { running || finishing || exporting || (hasResult && !resultDelivered) }
+    var needsDiscardConfirmation: Bool { running || finishing || exporting || readingNow || (hasResult && !resultDelivered) }
     @Published var exporting = false
     @Published var gateRunning = false
     var gateID = UUID()
@@ -70,7 +79,8 @@ final class AppModel: ObservableObject {
     private var firstFrameTimer: Task<Void, Never>?
     private let firstFrameWait: Duration
 
-    init(firstFrameWait: Duration = .seconds(8)) {
+    init(firstFrameWait: Duration = .seconds(8), board: NSPasteboard = .general) {
+        self.board = board
         self.firstFrameWait = firstFrameWait
     }
     @Published private(set) var streamEnded = false
@@ -125,6 +135,7 @@ final class AppModel: ObservableObject {
     }
     func selectionChanged() {
         guard !running else { return }
+        resetText()
         generation = UUID(); busy = false; snapshot = nil; snapshotWindow = nil; region = nil; selecting = false
         resultDelivered = false; sealedWidth = 0; previewPage = 0; bitmap = nil; unresolved = false; automaticNotice = nil
     }
@@ -175,6 +186,130 @@ final class AppModel: ObservableObject {
         guard let region else { return image }
         return try image.crop(x: Int(region.minX), y: Int(region.minY), width: Int(region.width), height: Int(region.height))
     }
+    private func resetText() {
+        textAttempt = UUID()
+        recognition?.cancel()
+        reading = nil; readingNow = false; showText = false
+    }
+
+    func cancelReading() {
+        recognition?.cancel()
+        status = "正在停止识别，截图将保留。"
+    }
+
+    func extractText(copyIfUnchanged count: Int? = nil, retry: Bool = false,
+                     recognize: @escaping LocalText.Recognize = LocalText.vision) {
+        guard hasResult, !busy, !gateRunning, !readingNow else { return }
+        let token = generation, run = UUID(), old = retry ? reading : nil
+        let width = sealedWidth > 0 ? sealedWidth : bitmap?.width ?? 0
+        let range = exportRange ?? 0..<resultHeight
+        let source = session, single = source == nil ? bitmap : nil
+        let read: LocalText.Read = { rows in
+            if let source { return try await source.read(y: rows.lowerBound, height: rows.count) }
+            guard let single else { throw CaptureError.invalidImage }
+            return try single.crop(y: rows.lowerBound, height: rows.count)
+        }
+        textAttempt = run; busy = true; readingNow = true
+        status = "正在本机识别中英文…"
+        recognition = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if token == generation && run == textAttempt {
+                    busy = false; readingNow = false; recognition = nil
+                }
+            }
+            do {
+                let result = try await LocalText.extract(width: width, range: range, read: read, retry: old,
+                                                        recognize: recognize) { [weak self] index, total in
+                    await self?.readingProgress(run, index, total)
+                }
+                try Task.checkCancellation()
+                guard token == generation, run == textAttempt else { return }
+                if !result.canDeliver && reading?.canDeliver == true {
+                    status = "本次结果不完整，已保留上次识别结果。"; return
+                }
+                reading = result; showText = !result.text.isEmpty
+                if !result.failed.isEmpty {
+                    let bands = result.failed.prefix(3).map { "\($0.lowerBound)–\($0.upperBound-1)" }.joined(separator: "、")
+                    status = "部分完成 · \(result.failed.count) 段失败（像素行 \(bands)），可重试。"
+                } else if result.review {
+                    status = "分段交界处文字不一致，请对照原图。未自动复制。"
+                } else if result.text.isEmpty {
+                    status = "没有识别到文字，可调整范围后重试。"
+                } else if let count, !unresolved {
+                    copyText(expected: count)
+                } else {
+                    status = "已识别 \(result.text.count) 个字符 · \(unresolved ? "仅限已确认的部分内容" : "仅在本机预览")"
+                }
+            } catch is CancellationError {
+                if run == textAttempt { status = "识别已取消，截图和先前结果已保留。" }
+            } catch {
+                guard run == textAttempt else { return }
+                if case LocalText.Failure.unsupportedLanguages = error { status = "系统暂不支持本地中英文识别。" }
+                else { status = "读取识别区域失败或超出预算。保留截图，可裁剪或重试。" }
+            }
+        }
+    }
+    private func readingProgress(_ run: UUID, _ index: Int, _ total: Int) {
+        if textAttempt == run { status = "本机识别 · 第 \(index) / \(total) 段" }
+    }
+    func copyText(expected: Int? = nil) {
+        guard let reading, !reading.text.isEmpty, hasResult, !busy || expected != nil else { return }
+        if let expected {
+            guard !unresolved, reading.canDeliver else { return }
+            guard expected == board.changeCount else {
+                status = "剪贴板已有新内容。已保留，请手动复制识别结果。"; return
+            }
+        }
+        board.prepareForNewContents(with: [.currentHostOnly])
+        if board.setString(reading.text, forType: .string) {
+            if reading.canDeliver && !unresolved { resultDelivered = true }
+            status = "已复制 \(reading.text.count) 个字符到本机剪贴板"
+        } else { status = "复制失败，请重试或另存。" }
+    }
+    static func writeText(_ text: String, to url: URL) throws {
+        try Data(text.utf8).write(to: url, options: .atomic)
+    }
+
+    // Run only after the built-in fixture has passed independent pixel comparison.
+    // Keep both temporary output and the pasteboard isolated from normal use.
+    func verifySyntheticReading() async -> Bool {
+        guard board !== NSPasteboard.general, hasResult, let session else { return false }
+        defer { board.releaseGlobally() }
+        do {
+            let first = try await session.read(y:0,height:408)
+            let single = try await LocalText.extract(width:first.width,range:0..<408,read:{ _ in first })
+            guard single.canDeliver else { throw CaptureError.invalidImage }
+            extractText(copyIfUnchanged: board.changeCount)
+            while readingNow { try await Task.sleep(for:.milliseconds(100)) }
+            guard let reading, reading.canDeliver, board.string(forType:.string) == reading.text,
+                  reading.text.count > single.text.count else { throw CaptureError.invalidImage }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("ScrollCapture-\(UUID()).txt")
+            defer { try? FileManager.default.removeItem(at:file) }
+            try Self.writeText(reading.text,to:file)
+            guard try Data(contentsOf:file) == Data(reading.text.utf8) else { throw CaptureError.storage }
+            status = "合成图识别及本机拷贝、TXT 往返通过，单图及长图字数 \(single.text.count) / \(reading.text.count)"
+            return true
+        } catch { status = "合成图识别或导出未通过"; return false }
+    }
+
+    func saveText() {
+        guard let reading, !reading.text.isEmpty, !busy, hasResult else { return }
+        let token = generation, run = textAttempt
+        busy = true
+        defer { if token == generation { busy = false } }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = reading.canDeliver && !unresolved ? "ScrollCapture.txt" : "ScrollCapture-partial.txt"
+        panel.message = "保存 UTF-8 文字。同步目录可能将文件上传到其他设备。"
+        guard panel.runModal() == .OK, let url = panel.url, token == generation, run == textAttempt else { return }
+        do {
+            try Self.writeText(reading.text, to:url)
+            if reading.canDeliver && !unresolved { resultDelivered = true }
+            status = "已保存 UTF-8 文字。"
+        } catch { status = "文字保存失败，识别结果仍保留，可重试。" }
+    }
+
     func regionScreenshot() {
         guard !busy, !running, !gateRunning, let snapshot else { return }
         do {
@@ -419,6 +554,8 @@ final class AppModel: ObservableObject {
     func cancel() {
         gateID = UUID(); gateRunning = false
         exportTask?.cancel()
+        let previousRecognition = recognition
+        resetText(); recognition = nil
         stopAutomatic()
         generation = UUID(); captureTask?.cancel(); captureTask = nil
         firstFrameTimer?.cancel(); firstFrameTimer = nil
@@ -432,7 +569,10 @@ final class AppModel: ObservableObject {
         status = cleanupStatus
         let token = generation, priorCleanup = cleanupTask
         cleanupTask = Task {
-            await oldSession?.cancel(); await oldSource?.stop(); await priorCleanup?.value
+            await oldSource?.stop(); await previousRecognition?.value
+            let cleaned = await oldSession?.cancel()
+            await priorCleanup?.value
+            if token == generation, cleaned == false { status = "临时图像关闭失败，请退出后重试。" }
             if token == generation, status == cleanupStatus { status = "选择窗口，开始下一张截图。" }
         }
         showMain()
@@ -467,6 +607,7 @@ final class AppModel: ObservableObject {
             if let session { preview = try await session.read(y:range.lowerBound,height:Raster.previewRows(width: width, height: range.count)) }
             else { preview = try bitmap.crop(y:range.lowerBound,height:range.count) }
             guard token == generation else { return }
+            resetText()
             self.bitmap = preview; resultDelivered = false; previewPage = 0; exportRange = session == nil ? nil : range
             trimTop = 0; trimBottom = 0
             status = "已裁剪到 \(width)×\(range.count) px；\(unresolved ? "局部结果 / 未确认尾部" : "用户选择范围 / 未确认文档尾部")"
@@ -527,7 +668,7 @@ final class AppModel: ObservableObject {
                     try Task.checkCancellation()
                     guard token == generation else { return }
                     let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-                    panel.message = "选择存放目录；将创建新文件夹，按顺序保存全部 PNG 分片和范围说明。"
+                    panel.message = "同步目录可能上传图片。选择存放目录；将创建新文件夹，按顺序保存全部 PNG 分片和范围说明。"
                     guard panel.runModal() == .OK, let parent = panel.url, token == generation else { return }
                     let name = "ScrollCapture-\(UUID().uuidString.prefix(8))\(unresolved ? "-partial" : "")"
                     let url = try await session.exportParts(parent:parent,name:name,partial:unresolved,range:range)
@@ -540,7 +681,7 @@ final class AppModel: ObservableObject {
             } else if let bitmap { image = bitmap } else { throw CaptureError.invalidImage }
             guard token == generation else { return }
             try Task.checkCancellation()
-            let panel = NSSavePanel(); panel.allowedContentTypes = [.png]; panel.nameFieldStringValue = unresolved ? "ScrollCapture-partial.png" : "ScrollCapture.png"
+            let panel = NSSavePanel(); panel.message = "同步目录可能上传图片。"; panel.allowedContentTypes = [.png]; panel.nameFieldStringValue = unresolved ? "ScrollCapture-partial.png" : "ScrollCapture.png"
             guard panel.runModal() == .OK, let url = panel.url, token == generation else { return }
             try Task.checkCancellation()
             let data = try await encodePNG(image)
@@ -559,6 +700,7 @@ final class AppModel: ObservableObject {
 
     func copy() async {
         guard !busy, hasResult, !gateRunning else { return }
+        let count = board.changeCount
         guard canCopyWhole else { status = "整图超过剪贴板预算，请保存到文件。"; return }
         let token = generation; busy = true
         defer { if token == generation { busy = false } }
@@ -572,8 +714,9 @@ final class AppModel: ObservableObject {
             } else if let bitmap { image = bitmap } else { throw CaptureError.invalidImage }
             let png = try await encodePNG(image)
             guard token == generation else { return }
-            NSPasteboard.general.clearContents()
-            if NSPasteboard.general.setData(png, forType: .png) {
+            guard count == board.changeCount else { status = "剪贴板已有新内容，请重新复制。"; return }
+            board.prepareForNewContents(with: [.currentHostOnly])
+            if board.setData(png, forType: .png) {
                 resultDelivered = true
                 status = "已复制完整结果\(unresolved ? "（局部范围）" : "")"
             } else { status = "复制失败，仍可保存" }

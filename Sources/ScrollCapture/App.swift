@@ -3,17 +3,19 @@ import SwiftUI
 
 @main
 struct ScrollCaptureApp: App {
+    static let textFixture = CommandLine.arguments.contains("--verify-native-text")
     static let automaticFixture = CommandLine.arguments.contains("--verify-native-automatic")
-    static let verifyingFixture = automaticFixture || CommandLine.arguments.contains("--verify-native-fixture")
+    static let verifyingFixture = textFixture || automaticFixture || CommandLine.arguments.contains("--verify-native-fixture")
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel(board: verifyingFixture ? .withUniqueName() : .general)
     var body: some Scene {
         Window("ScrollCapture", id: "main") {
             MainView(model: model).frame(minWidth: 900, minHeight: 640)
                 .onAppear { delegate.model = model; model.configureShortcut() }
                 .task {
                     if Self.verifyingFixture {
-                        let passed = await model.nativeGate(verifyAutomatic: Self.automaticFixture)
+                        var passed = await model.nativeGate(verifyAutomatic: Self.automaticFixture)
+                        if Self.textFixture && passed { passed = await model.verifySyntheticReading() }
                         print(model.status)
                         await model.shutdown()
                         exit(passed ? EXIT_SUCCESS : EXIT_FAILURE)
