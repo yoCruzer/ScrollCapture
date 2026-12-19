@@ -1,8 +1,8 @@
 # 当前状态
 
-## V2 · 2026-12-19 · DOCUMENTATION_READY
+## V2 · 2026-12-19 · IN_PROGRESS_M1
 
-分支 `codex/offline-scroll-ocr-v2`，起点 `3603665`。本轮仅准备 [计划](OFFLINE_OCR_V2.md) 和 [启动指令](OFFLINE_OCR_GOAL.txt)，未启动 M0。V2 构建、测试、真实采集、离线与隐私验证、Intel 和 Apple Silicon 设备验收均为 NOT_RUN。下一步由 Owner 在 ScrollCapture 发出 /goal，先建隔离基线，再交单图与手动长图识别包。
+V1 原生基线通过。按 [离线计划](OFFLINE_OCR_V2.md) 接入 Apple Vision，V2 产品验证待跑。
 
 ## V1 既有证据（仅历史对照）
 
