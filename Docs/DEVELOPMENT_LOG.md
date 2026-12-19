@@ -220,3 +220,7 @@ V2 起点 af03655 与远端一致。macOS 27.3 arm64、Xcode 27.2、Swift 6.4.2�
 ## 2026-12-19　M1 工作区验证
 
 同 M0 环境。swift test -c release --disable-sandbox --jobs 4 --filter 'LocalTextTests|TextWorkflowTests|WorkflowTests|RecoveryExportTests|CaptureInteractionTests' 33 PASS、0 FAIL、0 SKIP。其中真实中英 Vision 首轮 19.536 s，后续 0.166 s，进程缓存状态不保证。独立只读审查指出边缘单侧观察被丢、跨段漂移未预警和非空图段零观察可放行。已在合并前检查几何与所属段、非均匀零观察转失败，配对回归通过；复制范围文案已修。受测工作区随本次提交固定。
+
+## 2026-12-19　M1 试用包与 M2 首帧
+
+3a5a26d，SCROLLCAPTURE_V2_BUILD=1 bash Scripts/build-app.sh（及 intel），独立 ZIP 的 vtool -show-build 均 minos 15.0，Intel 构建有架构废弃提示，未上机。arm64 包内可执行文件 --verify-native-text 对内置窗口完成生产流、5 次受控滚动、488×1008 与参考零差异、首段/长图 Vision 612/1539 字、隔离剪贴板及 TXT 字节往返。全进程 21.43 s，峰值 RSS 230555648 B，字数不作准确率。M2 移除三个接缝前置，保留投递后确认，逐次校正步幅。swift test -c release --disable-sandbox --jobs 4 --filter 'AutoPolicyTests|StepTests|CaptureInteractionTests|FirstFrameTests|RegistrationTests'，26 PASS，0 FAIL，0 SKIP。

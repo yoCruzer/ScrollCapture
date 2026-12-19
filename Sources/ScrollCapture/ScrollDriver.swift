@@ -11,7 +11,9 @@ struct AutomaticPreparation {
     private(set) var phase = Phase.waiting
     private var mayFocusByClick: Bool
     private let start: Double
-    init(now: Double, needsFocus: Bool) {
+    private let delay: Double
+    init(now: Double, needsFocus: Bool, delay: Double = 3) {
+        self.delay = delay
         start = now
         mayFocusByClick = needsFocus
     }
@@ -28,7 +30,7 @@ struct AutomaticPreparation {
         guard targetExists else { return .stop }
         if phase == .scrolling { return safe ? .proceed : .stop }
         guard time < start + 10 else { return .stop }
-        return safe && time >= start + 3 ? .proceed : .wait
+        return safe && time >= start + delay ? .proceed : .wait
     }
 
     mutating func didPost() { phase = .scrolling }
@@ -59,7 +61,7 @@ final class ScrollDriver {
         postedSteps = 0; verifiedSteps = 0
         let targetPID = window.owningApplication?.processID
         var preparation = AutomaticPreparation(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds,
-                                               needsFocus: NSWorkspace.shared.frontmostApplication?.processIdentifier != targetPID)
+                                               needsFocus: NSWorkspace.shared.frontmostApplication?.processIdentifier != targetPID, delay: 0.55)
         let mask: NSEvent.EventTypeMask = [.scrollWheel,.leftMouseDown,.rightMouseDown,.otherMouseDown,.keyDown,.flagsChanged,.leftMouseDragged]
         let userInput: @MainActor (NSEvent) -> Void = { [weak self] event in
             guard let self, token == self.id, event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Self.eventTag else { return }
@@ -84,12 +86,14 @@ final class ScrollDriver {
         task = Task { [weak self] in
             // User positions the pointer; the app never moves it.
             guard let self, token == self.id else { return }
-            var barStep = ScrollBarStep()
+            var barStep = ScrollBarStep(adaptive: true)
+            var wheelStep = WheelStep()
+            var lockedPointer: CGPoint?
             var activeBar: AXUIElement?
             var policy = AutoPolicy(now:CMClockGetTime(CMClockGetHostTimeClock()).seconds)
             while !Task.isCancelled, token == self.id {
                 let state = progress()
-                guard state.valid, Self.permission() else { self.stop(); stopped("自动控制已停止，请检查采集状态和辅助功能权限。"); return }
+                guard state.valid, Self.permission(), CGPreflightScreenCaptureAccess() else { self.stop(); stopped("自动控制已停止，请检查采集状态和辅助功能权限。"); return }
                 let cursor = CGEvent(source: nil)?.location
                 let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
                 let inFront = NSWorkspace.shared.frontmostApplication?.processIdentifier == window.owningApplication?.processID
@@ -97,6 +101,9 @@ final class ScrollDriver {
                 let failure = inFront ? Self.pointerFailure(window: window, region: region, scale: scale, cursor: cursor) : "目标应用未处于前台"
                 let modifiers = NSEvent.modifierFlags.intersection([.control, .shift, .option, .command])
                 let inputClear = NSEvent.pressedMouseButtons == 0 && modifiers.isEmpty
+                if let lockedPointer, cursor != lockedPointer {
+                    self.stop(); stopped("指针位置变化，已切回手动。"); return
+                }
                 let safe = failure == nil && inputClear
                 switch preparation.decide(at: now, safe: safe, targetExists: safe || ScreenSource.isCurrent(window)) {
                 case .wait:
@@ -128,11 +135,16 @@ final class ScrollDriver {
                     }
                     guard token == self.id, !Task.isCancelled else { return }
                     let beforeInput = progress()
+                    guard beforeInput.time == state.time, beforeInput.height == state.height,
+                          now - beforeInput.time >= 0.45 else {
+                        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                        continue
+                    }
                     let stillSafe = {
                         let time = CMClockGetTime(CMClockGetHostTimeClock()).seconds
                         return preparation.decide(at: time, safe: true, targetExists: true) == .proceed &&
                         policy.evaluate(now: time, height: beforeInput.height, acceptedAt: beforeInput.time, safeTarget: true) == .send &&
-                        beforeInput.valid && Self.permission() &&
+                        beforeInput.valid && Self.permission() && CGPreflightScreenCaptureAccess() &&
                         NSWorkspace.shared.frontmostApplication?.processIdentifier == pid &&
                         CGEvent(source:nil)?.location == cursor && NSEvent.pressedMouseButtons == 0 &&
                         NSEvent.modifierFlags.intersection([.control,.shift,.option,.command]).isEmpty &&
@@ -156,13 +168,14 @@ final class ScrollDriver {
                         dispatched = time
                         activeBar = bar.element
                     } else {
-                        let step = Int32(min(120, max(16, Int(region.height/scale/5))))
+                        let step = wheelStep.next(height:beforeInput.height, viewport:Int(region.height), scale:scale)
                         guard let event = Self.wheel(window: window, point: cursor, step: step) else {
                             self.stop(); stopped("此区域缺少可定位的滚动控件，请继续手动滚动。"); return
                         }
-                        event.postToPid(pid)
                         dispatched = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+                        event.postToPid(pid)
                     }
+                    lockedPointer = cursor
                     policy.didPost(at: dispatched, height: beforeInput.height)
                     self.postedSteps = policy.steps
                     if preparation.phase != .scrolling { preparation.didPost(); started() }

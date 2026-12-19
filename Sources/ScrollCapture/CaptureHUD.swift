@@ -62,7 +62,7 @@ struct HUDView: View {
                 Spacer()
                 Menu("自动滚动") {
                     Button("开始自动滚动（实验功能）") { model.startAutomatic() }
-                        .disabled(model.automatic || model.paused || model.unresolved || model.seams < 3 || model.gateRunning)
+                        .disabled(model.automatic || model.paused || model.unresolved || model.confirmedHeight == 0 || model.gateRunning)
                     Button("切回手动") { model.stopAutomatic() }
                 }.fixedSize()
                 Menu {

@@ -151,10 +151,10 @@ struct MainView: View {
             Button(model.paused ? "继续采集" : "暂停采集") { model.togglePause() }.disabled(model.gateRunning || model.streamEnded)
             Divider()
             Text("自动滚动 · 实验功能").font(.callout.weight(.semibold))
-            Text("先手动完成 3 次拼接，再开启自动滚动。鼠标需停在选区内，每一步都要等画面确认。")
+            Text("首屏就绪即可开启。将指针停在正文中，点击、按键或滚轮可随时接管。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Menu("自动滚动选项") {
-                Button("开始自动滚动") { model.startAutomatic() }.disabled(model.automatic || model.paused || model.unresolved || model.seams < 3 || model.gateRunning)
+                Button("开始自动滚动") { model.startAutomatic() }.disabled(model.automatic || model.paused || model.unresolved || model.confirmedHeight == 0 || model.gateRunning)
                 Button("切回手动") { model.stopAutomatic() }
             }
             Button("放弃本次截图…", role: .destructive) { confirmDiscard = true }.disabled(model.gateRunning)

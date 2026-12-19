@@ -619,11 +619,11 @@ final class AppModel: ObservableObject {
         let fixtureOwnsWindow = fromNativeFixture && gateRunning && activeWindow?.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier &&
             activeWindow?.windowID == FixtureHost.shared.window.map { UInt32($0.windowNumber) }
         guard running, !paused, !unresolved, !automatic, !gateRunning || fixtureOwnsWindow,
-              seams >= 3, let activeWindow, let activeRegion else {
-            automaticNotice = "先在当前正文手动完成至少 3 次拼接，再尝试自动滚动。"; return
+              confirmedHeight > 0, let activeWindow, let activeRegion else {
+            automaticNotice = "等待清晰首屏或回滚修复接缝后再试。"; return
         }
         guard ScrollDriver.permission() else {
-            ScrollDriver.requestPermission()
+            if !fromNativeFixture { ScrollDriver.requestPermission() }
             automaticNotice = "自动滚动需要辅助功能权限，请在系统设置中允许 ScrollCapture；也可继续手动滚动。"; return
         }
         let token = generation
@@ -636,7 +636,7 @@ final class AppModel: ObservableObject {
         automaticNotice = "目标不在前台时，可单击正文空白处一次。10 秒内就绪后开始。"
         scrollDriver.start(window:activeWindow,region:activeRegion,scale:activeScale,progress:{ [weak self] in
             guard let self else { return (0,0,false) }
-            return (self.confirmedHeight,self.acceptedAt,self.running && !self.paused && self.automatic && token == self.generation)
+            return (self.confirmedHeight,self.acceptedAt,self.running && !self.paused && !self.unresolved && self.automatic && token == self.generation)
         }, started: { [weak self] in
             guard let self, token == self.generation else { return }
             self.automaticNotice = "正在自动滚动。点击、按键或滚动即可接管。"

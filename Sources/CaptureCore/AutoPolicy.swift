@@ -33,14 +33,17 @@ public struct AutoPolicy: Sendable {
 /// First probe conservatively, then size the next request using measured image
 /// progress. Scrollbar values only control inputs; they never extend the image.
 public struct ScrollBarStep: Sendable {
+    private let adaptive: Bool
     private var lastValue: Double?
     private var lastHeight = 0
-    public init() {}
+    public init(adaptive: Bool = false) { self.adaptive = adaptive }
 
     public mutating func next(value: Double, height: Int, viewport: Int) -> Double {
         var increment = 0.003
         if let lastValue, value > lastValue, height > lastHeight {
-            increment = min(0.03, max(0.0001, (value - lastValue) * Double(viewport) / (5 * Double(height - lastHeight))))
+            let fraction = adaptive ? 0.50 : 0.20
+            increment = min(adaptive ? 0.25 : 0.03,
+                            max(0.0001, (value - lastValue) * Double(viewport) * fraction / Double(height - lastHeight)))
         }
         lastValue = value
         lastHeight = height

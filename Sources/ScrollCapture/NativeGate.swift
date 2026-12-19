@@ -4,7 +4,7 @@ import CryptoKit
 
 extension AppModel {
     /// Production stream/coordinator/ledger; independent full-document NSView rendering oracle.
-    @discardableResult func nativeGate(verifyAutomatic: Bool = false) async -> Bool {
+    @discardableResult func nativeGate(verifyAutomatic: Bool = false, firstScreen: Bool = false) async -> Bool {
         guard !busy, !running, !gateRunning else { return false }
         cancel()
         let token = UUID(); gateID = token; gateRunning = true
@@ -55,7 +55,7 @@ extension AppModel {
             guard confirmedHeight > 0, !paused, running else { throw FixtureFailure(status) }
             let firstFrameMilliseconds = Int((ProcessInfo.processInfo.systemUptime - startTime) * 1000)
             var positions: [Double] = [Double(scroll.contentView.bounds.minY)]
-            for step in 1...5 {
+            for step in 1..<(firstScreen ? 1 : 6) {
                 let before = seams
                 scroll.contentView.scroll(to:NSPoint(x:0,y:step*120)); scroll.reflectScrolledClipView(scroll.contentView)
                 try await gateWait(token) { self.seams > before || self.paused }
@@ -75,7 +75,7 @@ extension AppModel {
                 let stoppedY = scroll.contentView.bounds.minY
                 try await Task.sleep(for: .seconds(1))
                 try gateCheck(token)
-                guard automaticSteps.posted == postedAtStop, scroll.taggedScrollEvents - initialEvents >= 5, scroll.contentView.bounds.minY == stoppedY, stoppedY > 600 else { throw FixtureFailure("自动输入停止后位置不稳定") }
+                guard automaticSteps.posted == postedAtStop, scroll.taggedScrollEvents - initialEvents >= 5, scroll.contentView.bounds.minY == stoppedY, stoppedY > (firstScreen ? 0 : 600) else { throw FixtureFailure("自动输入停止后位置不稳定") }
                 positions.append(stoppedY)
             }
             try gateCheck(token)
@@ -102,7 +102,7 @@ extension AppModel {
             let report: [String:Any] = ["case":"native-controlled-production-stream","passed":passed,"source":source,
                 "startupSuspensions":startupSuspensions,"firstFrameObservedMs":firstFrameMilliseconds,
                 "width":result.width,"height":result.height,"expectedWidth":expected.width,"expectedHeight":expected.height,
-                "seams":seams,"automaticRequested":verifyAutomatic,"receivedScrollEvents":scroll.taggedScrollEvents - initialEvents,"postedSteps": verifyAutomatic ? automaticSteps.posted : 0,"verifiedSteps": verifyAutomatic ? automaticSteps.verified : 0,"automaticSeams":seams-manualSeams,"hostPositions":positions,"scale":scale,"maxChannelError":maximum,"channelsOver2":different,
+                "seams":seams,"firstScreen":firstScreen,"automaticRequested":verifyAutomatic,"receivedScrollEvents":scroll.taggedScrollEvents - initialEvents,"postedSteps": verifyAutomatic ? automaticSteps.posted : 0,"verifiedSteps": verifyAutomatic ? automaticSteps.verified : 0,"automaticSeams":seams-manualSeams,"hostPositions":positions,"scale":scale,"maxChannelError":maximum,"channelsOver2":different,
                 "meanChannelError":Double(sum)/Double(result.width*result.height*4),"oracle":"immutable source bitmap, known host scroll coordinates",
                 "actualSHA256":SHA256.hash(data:Data(result.bytes)).map { String(format:"%02x",$0) }.joined(),
                 "expectedSHA256":SHA256.hash(data:Data(expected.bytes)).map { String(format:"%02x",$0) }.joined()]
