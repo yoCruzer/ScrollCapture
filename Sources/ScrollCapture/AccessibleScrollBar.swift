@@ -11,7 +11,8 @@ struct AccessibleScrollBar: @unchecked Sendable {
     let value: Double
     let viewport: CGRect?
     let maximum: Double?
-    private let app: AXUIElement
+    let page: CGRect?
+    private let document: AXUIElement?
     private let originalHit: AXUIElement
     private let scrollArea: AXUIElement
 
@@ -61,45 +62,111 @@ struct AccessibleScrollBar: @unchecked Sendable {
         AXUIElementSetMessagingTimeout(app, 0.12)
         var hit: AXUIElement?
         guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success, let hit else { return nil }
-        let deadline = ProcessInfo.processInfo.systemUptime + 0.25
+        let safari = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Safari"
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.45
+        if let area = ancestorScrollArea(hit, pid: pid, deadline: deadline) {
+            return make(area, hit: hit, pid: pid, bounds: bounds, safari: safari, point: point)
+        }
+        // Safari sometimes reports only the split group at a content point.
+        // Search that group, omitting browser chrome, off-point bounds and
+        // unrelated windows. Require a unique scroll area with a web document.
+        guard safari, let (area, document) = safariContent(hit, point: point, deadline: deadline) else { return nil }
+        return make(area, hit: hit, pid: pid, bounds: bounds, safari: true, point: point, document: document)
+    }
+
+    private static func ancestorScrollArea(_ hit: AXUIElement, pid: pid_t, deadline: Double) -> AXUIElement? {
         var node: AXUIElement? = hit
         for _ in 0..<18 {
             guard let current = node, ProcessInfo.processInfo.systemUptime < deadline else { return nil }
             AXUIElementSetMessagingTimeout(current, 0.12)
             var owner: pid_t = 0
             guard AXUIElementGetPid(current, &owner) == .success, owner == pid else { return nil }
-            if attribute(current, kAXRoleAttribute) as? String == kAXScrollAreaRole {
-                guard let window = related(current, kAXWindowAttribute), windowBounds(window) == bounds,
-                      let bar = related(current, kAXVerticalScrollBarAttribute),
-                      attribute(bar, kAXRoleAttribute) as? String == kAXScrollBarRole,
-                      let value = (attribute(bar, kAXValueAttribute) as? NSNumber)?.doubleValue,
-                      canProbe(minimum: (attribute(bar, kAXMinValueAttribute) as? NSNumber)?.doubleValue,
-                                    maximum: (attribute(bar, kAXMaxValueAttribute) as? NSNumber)?.doubleValue,
-                                    value: value, safari: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Safari") else { return nil }
-                var windowPID: pid_t = 0, barPID: pid_t = 0
-                guard AXUIElementGetPid(window, &windowPID) == .success, windowPID == pid,
-                      AXUIElementGetPid(bar, &barPID) == .success, barPID == pid,
-                      let barWindow = related(bar, kAXWindowAttribute), CFEqual(window, barWindow) else { return nil }
-                var writable = DarwinBoolean(false)
-                guard AXUIElementIsAttributeSettable(bar, kAXValueAttribute as CFString, &writable) == .success,
-                      writable.boolValue else { return nil }
-                AXUIElementSetMessagingTimeout(bar, 0.12)
-                return Self(element: bar, value: value, viewport: windowBounds(current),
-                            maximum: (attribute(bar, kAXMaxValueAttribute) as? NSNumber)?.doubleValue, app: app, originalHit: hit, scrollArea: current)
-            }
+            if attribute(current, kAXRoleAttribute) as? String == kAXScrollAreaRole { return current }
             node = related(current, kAXParentAttribute)
         }
         return nil
     }
 
-    func stillUnderPointer(_ point: CGPoint) async -> Bool {
-        await Task.detached(priority: .userInitiated) {
-            var hit: AXUIElement?
-            guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success,
-                  let hit, CFEqual(hit, originalHit),
-                  let current = Self.related(scrollArea, kAXVerticalScrollBarAttribute) else { return false }
-            return CFEqual(current, element)
-        }.value
+    private static func webDocument(_ area: AXUIElement, point: CGPoint) -> AXUIElement? {
+        let children = attribute(area, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        guard children.count <= 16 else { return nil }
+        let pages = children.filter { child in
+            AXUIElementSetMessagingTimeout(child, 0.12)
+            return attribute(child, kAXRoleAttribute) as? String == "AXWebArea" &&
+                windowBounds(child)?.contains(point) == true
+        }
+        return pages.count == 1 ? pages[0] : nil
+    }
+
+    private static func safariContent(_ hit: AXUIElement, point: CGPoint, deadline: Double) -> (AXUIElement, AXUIElement)? {
+        guard attribute(hit, kAXRoleAttribute) as? String == kAXSplitGroupRole else { return nil }
+        var pending = [hit]
+        var found: (AXUIElement, AXUIElement)?
+        for _ in 0..<32 {
+            guard let node = pending.popLast() else { return found }
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+            AXUIElementSetMessagingTimeout(node, 0.12)
+            guard windowBounds(node)?.contains(point) == true else { continue }
+            switch attribute(node, kAXRoleAttribute) as? String {
+            case kAXScrollAreaRole:
+                if let document = webDocument(node, point: point) {
+                    guard found == nil else { return nil }
+                    found = (node, document)
+                }
+            case kAXSplitGroupRole, kAXTabGroupRole, kAXGroupRole:
+                let children = attribute(node,kAXChildrenAttribute) as? [AXUIElement] ?? []
+                guard children.count + pending.count <= 32 else { return nil }
+                pending.append(contentsOf: children)
+            default: break
+            }
+        }
+        return nil
+    }
+
+    private static func make(_ area: AXUIElement, hit: AXUIElement, pid: pid_t, bounds: CGRect,
+                             safari: Bool, point: CGPoint, document: AXUIElement? = nil) -> Self? {
+        guard let window = related(area,kAXWindowAttribute), windowBounds(window) == bounds,
+              let bar = related(area,kAXVerticalScrollBarAttribute),
+              attribute(bar,kAXRoleAttribute) as? String == kAXScrollBarRole,
+              let value = (attribute(bar,kAXValueAttribute) as? NSNumber)?.doubleValue else { return nil }
+        let maximum = (attribute(bar,kAXMaxValueAttribute) as? NSNumber)?.doubleValue
+        guard canProbe(minimum:(attribute(bar,kAXMinValueAttribute) as? NSNumber)?.doubleValue,
+                       maximum:maximum, value:value, safari:safari) else { return nil }
+        var windowPID: pid_t = 0, barPID: pid_t = 0, areaPID: pid_t = 0
+        guard AXUIElementGetPid(window,&windowPID) == .success, windowPID == pid,
+              AXUIElementGetPid(area,&areaPID) == .success, areaPID == pid,
+              AXUIElementGetPid(bar,&barPID) == .success, barPID == pid,
+              let barWindow = related(bar,kAXWindowAttribute), CFEqual(window,barWindow) else { return nil }
+        var writable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(bar,kAXValueAttribute as CFString,&writable) == .success,
+              writable.boolValue else { return nil }
+        let doc = safari ? (document ?? webDocument(area,point:point)) : nil
+        if let doc {
+            var documentPID: pid_t = 0
+            guard AXUIElementGetPid(doc,&documentPID) == .success, documentPID == pid,
+                  let documentWindow = related(doc,kAXWindowAttribute), CFEqual(window,documentWindow) else { return nil }
+        }
+        return Self(element:bar,value:value,viewport:windowBounds(area),maximum:maximum,
+                    page:doc.flatMap(windowBounds),document:doc,originalHit:hit,scrollArea:area)
+    }
+
+    var browserPosition: BrowserScrollPosition? {
+        guard maximum == 0, let viewport, let page else { return nil }
+        return BrowserScrollPosition(viewport:viewport,page:page,value:value)
+    }
+
+    func hasSameTarget(as other: Self) -> Bool {
+        guard CFEqual(element,other.element), CFEqual(scrollArea,other.scrollArea) else { return false }
+        switch (document,other.document) {
+        case (nil,nil): return true
+        case let (a?,b?): return CFEqual(a,b)
+        default: return false
+        }
+    }
+
+    func stillUnderPointer(_ point: CGPoint, pid: pid_t, bounds: CGRect) async -> Bool {
+        guard let current = await Self.resolve(point,pid:pid,bounds:bounds) else { return false }
+        return CFEqual(originalHit,current.originalHit) && hasSameTarget(as:current)
     }
 
     func advance(to next: Double, stillSafe: () -> Bool) -> Double? {

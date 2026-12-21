@@ -7,8 +7,10 @@ struct SelectionInput: Equatable {
     let counts: [UInt32]
     let pointer: CGPoint?
     static func current() -> Self {
+        // A queued drag from the completed gesture can be counted after mouse-up.
+        // A new gesture changes a mouse-down count or the pointer position.
         let events: [CGEventType] = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown,
-                                     .otherMouseDown, .scrollWheel, .leftMouseDragged]
+                                     .otherMouseDown, .scrollWheel]
         return Self(counts:events.map { CGEventSource.counterForEventType(.combinedSessionState, eventType:$0) },
                     pointer:CGEvent(source:nil)?.location)
     }

@@ -91,7 +91,7 @@ final class ScrollDriver {
             var barStep = ScrollBarStep(adaptive: true)
             var wheelStep = WheelStep()
             var lockedPointer: CGPoint?
-            var activeBar: AXUIElement?
+            var activeBar: AccessibleScrollBar?
             var policy = AutoPolicy(now:CMClockGetTime(CMClockGetHostTimeClock()).seconds)
             while !Task.isCancelled, token == self.id {
                 let state = progress()
@@ -132,7 +132,7 @@ final class ScrollDriver {
                     // a writable bar. Avoid calling AX synchronously into ourselves.
                     let bar = pid == ProcessInfo.processInfo.processIdentifier ? nil :
                         await AccessibleScrollBar.resolve(cursor, pid: pid, bounds: window.frame)
-                    if let bar, !(await bar.stillUnderPointer(cursor)) {
+                    if let bar, !(await bar.stillUnderPointer(cursor,pid:pid,bounds:window.frame)) {
                         guard token == self.id, !Task.isCancelled else { return }
                         self.stop(); stopped("滚动区域已更新，已切回手动。"); return
                     }
@@ -157,7 +157,7 @@ final class ScrollDriver {
                         self.stop(); stopped("输入前目标或鼠标已变化，已切回手动。"); return
                     }
                     let dispatched: Double
-                    if let activeBar, bar.map({ CFEqual($0.element, activeBar) }) != true {
+                    if let activeBar, bar.map({ $0.hasSameTarget(as:activeBar) }) != true {
                         self.stop(); stopped("滚动区域已变化，已切回手动。"); return
                     }
                     if let bar {
@@ -168,8 +168,11 @@ final class ScrollDriver {
                             let selected = CGRect(x:window.frame.minX+region.minX/scale,
                                                   y:window.frame.minY+region.minY/scale,
                                                   width:region.width/scale, height:region.height/scale)
+                            let browserEnd = activeBar?.browserPosition.map {
+                                bar.browserPosition?.ends(after:$0) == true
+                            } ?? false
                             let proof = EndCheck(viewport:bar.viewport, maximum:bar.maximum, value:bar.value,
-                                                 selected:selected, verifiedSteps:self.verifiedSteps)
+                                                 selected:selected, verifiedSteps:self.verifiedSteps, browserEnd:browserEnd)
                             guard proof.eligible, activeBar != nil, let last = latest() else {
                                 self.stop(); stopped("末尾未确认。请检查选区底边，手动继续或完成当前范围。"); return
                             }
@@ -185,8 +188,8 @@ final class ScrollDriver {
                             let check = await AccessibleScrollBar.resolve(cursor,pid:pid,bounds:window.frame)
                             guard token == self.id, !Task.isCancelled else { return }
                             let after = progress()
-                            guard let check, CFEqual(bar.element,check.element), check.viewport == bar.viewport,
-                                  check.value == bar.value, check.maximum == bar.maximum,
+                            guard let check, bar.hasSameTarget(as:check), check.viewport == bar.viewport,
+                                  check.value == bar.value, check.maximum == bar.maximum, check.page == bar.page,
                                   fresh == last, latest() == last, after.valid, after.height == beforeInput.height,
                                   after.time == beforeInput.time, ScreenSource.hasUniqueBounds(window), stillSafe() else {
                                 self.stop(); stopped("末尾复核时内容或窗口变化，请手动检查。"); return
@@ -198,8 +201,13 @@ final class ScrollDriver {
                             self.stop(); stopped("滚动条无法继续推进，已切回手动。"); return
                         }
                         dispatched = time
-                        activeBar = bar.element
+                        activeBar = bar
                     } else {
+                        // An unresolved Safari subtree can contain multiple scroll
+                        // areas. Do not send a wheel event to an ambiguous target.
+                        guard window.owningApplication?.bundleIdentifier != "com.apple.Safari" else {
+                            self.stop(); stopped("无法唯一定位 Safari 滚动区域，请继续手动滚动。"); return
+                        }
                         let step = wheelStep.next(height:beforeInput.height, viewport:Int(region.height), scale:scale)
                         guard let event = Self.wheel(window: window, point: cursor, step: step) else {
                             self.stop(); stopped("此区域缺少可定位的滚动控件，请继续手动滚动。"); return

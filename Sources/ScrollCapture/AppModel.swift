@@ -347,6 +347,10 @@ final class AppModel: ObservableObject {
         board.prepareForNewContents(with: [.currentHostOnly])
         if board.setString(reading.text, forType: .string) {
             if reading.canDeliver && !unresolved { resultDelivered = true }
+            if board !== NSPasteboard.general && CommandLine.arguments.contains("--isolated-clipboard") {
+                metric(expected == nil ? "copy-manual" : "copy-auto",
+                       board.string(forType:.string) == reading.text ? 1 : 0)
+            }
             status = "已复制 \(reading.text.count) 个字符到本机剪贴板"
         } else { status = "复制失败，请重试或另存。" }
     }
@@ -670,7 +674,13 @@ final class AppModel: ObservableObject {
             if finalSeams == 0 { status = "仅截到首屏（0 次拼接）。可保存首屏，或重新框选能滚动的正文。" }
             if reachedEnd { status = "已到当前滚动区域末尾，长图已就绪。" }
             if limitReached { status = "达到 10 分钟上限。" + status }
-        } catch { if token == generation { status = sealedWidth > 0 ? "预览读取失败，已确认的内容仍可尝试保存：" + error.localizedDescription : error.localizedDescription; bitmap = nil } }
+        } catch {
+            if token == generation {
+                requestedCopy = nil
+                status = sealedWidth > 0 ? "预览读取失败，已确认的内容仍可尝试保存：" + error.localizedDescription : error.localizedDescription
+                bitmap = nil
+            }
+        }
         guard token == generation else { return }
         metric("finish",confirmedHeight)
         finishing = false

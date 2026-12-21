@@ -37,6 +37,21 @@ final class QuickSelectionTests: XCTestCase {
         XCTAssertEqual(r,QuickSelection.region(b,a,size:size,pixels:pixels))
         XCTAssertNil(QuickSelection.region(a,a,size:size,pixels:pixels))
     }
+    func testSafariRequiresMovingDocumentAndExactBottom() {
+        let viewport = CGRect(x:50,y:100,width:900,height:600)
+        func position(_ y: Double, _ height: Double, _ value: Double) -> BrowserScrollPosition {
+            BrowserScrollPosition(viewport:viewport,page:CGRect(x:50,y:y,width:900,height:height),value:value)
+        }
+        let previous = position(-1700,3000,0.75)
+        XCTAssertTrue(position(-2300,3000,1).ends(after:previous))
+        XCTAssertFalse(position(-1700,3000,1).ends(after:previous))
+        XCTAssertFalse(position(-2299,3000,1).ends(after:previous))
+        XCTAssertFalse(position(-2300,3001,1).ends(after:previous))
+        XCTAssertFalse(position(-2300,3000,1).ends(after:position(-2300,3000,1)))
+        let cropped = CGRect(x:60,y:110,width:700,height:589)
+        XCTAssertFalse(EndCheck(viewport:viewport,maximum:0,value:1,selected:cropped,
+                                verifiedSteps:5,browserEnd:true).eligible)
+    }
     func testOnlyVerifiedMotionWithKnownBottomAndCoveredEdgeIsEligible() {
         let view = CGRect(x:0,y:0,width:400,height:600)
         func end(_ max:Double?, _ value:Double, _ steps:Int, _ bottom:Double) -> Bool {
