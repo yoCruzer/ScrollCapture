@@ -45,6 +45,32 @@ enum ScreenSource {
         return candidates.count == 1 && candidates[0][kCGWindowNumber as String] as? UInt32 == window.windowID
     }
 
+    static func unobscured(_ window: SCWindow, region: CGRect, scale: CGFloat) -> Bool {
+        guard scale > 0, let entries = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow,.excludeDesktopElements],
+                                                                  window.windowID) as? [[String:Any]] else { return false }
+        let body = CGRect(x:window.frame.minX + region.minX/scale, y:window.frame.minY + region.minY/scale,
+                          width:region.width/scale, height:region.height/scale)
+        for entry in entries {
+            if entry[kCGWindowOwnerPID as String] as? pid_t == ProcessInfo.processInfo.processIdentifier { continue }
+            if let alpha = entry[kCGWindowAlpha as String] as? Double, alpha <= 0 { continue }
+            guard let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation:bounds) else { return false }
+            guard frame.intersects(body) else { continue }
+            // Dock may publish a click-through, display-sized layer on macOS.
+            // Only exempt that exact system layer, never another app's overlay.
+            if entry[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.dockWindow)),
+               let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+               NSRunningApplication(processIdentifier:pid)?.bundleURL?.path == "/System/Library/CoreServices/Dock.app",
+               NSScreen.screens.contains(where:{ screen in
+                   guard let top = NSScreen.screens.first?.frame.maxY else { return false }
+                   return CGRect(x:screen.frame.minX,y:top-screen.frame.maxY,
+                                 width:screen.frame.width,height:screen.frame.height) == frame
+               }) { continue }
+            return false
+        }
+        return true
+    }
+
     static func configuration(_ filter: SCContentFilter) -> SCStreamConfiguration {
         let c = SCStreamConfiguration()
         c.width = Int((filter.contentRect.width * CGFloat(filter.pointPixelScale)).rounded())

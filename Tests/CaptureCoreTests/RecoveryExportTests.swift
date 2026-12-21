@@ -68,6 +68,23 @@ final class RecoveryExportTests: XCTestCase, @unchecked Sendable {
         await s.seal()
         do { _ = try await s.accept(fixture.viewport(at:100)); XCTFail() } catch {}
     }
+    func testEndManifestRequiresEvidenceAndTailInExport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let s = try CaptureSession(root:root)
+        _ = try await s.accept(fixture.viewport(at:0))
+        await s.seal()
+        for (n, partial, end, height, expected) in [
+            ("end",false,true,160,true), ("manual",false,false,160,false),
+            ("partial",true,true,160,false), ("crop",false,true,159,false)
+        ] {
+            let dir = try await s.exportParts(parent:root,name:n,partial:partial,range:0..<height,documentEnd:end)
+            let data = try Data(contentsOf:dir.appendingPathComponent("manifest.json"))
+            let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+            XCTAssertEqual(manifest["documentEndConfirmed"] as? Bool,expected,n)
+        }
+    }
     func testPartsExactOrderAndExistingDestinationPreserved() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)

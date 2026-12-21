@@ -1,5 +1,32 @@
 # 当前状态
 
+## V2 · 2026-12-21 · 部分试用 build 7
+
+Safari 27.3 实机测试已在同源 Apple 芯片开发包上复现 build 6 首屏后不滚动，修正后使用本地合成页面完成首屏自动起步、到底、本机 OCR 及隔离剪贴板回读。21 个接缝、200 行，约 19.2 秒完成。少选底部的反例没有误报到底或自动复制。Release 66/66。纯白底且无标尺的独立重复排版样本仍可能在位移不唯一处停止。安装位置的新副本录屏授权、Intel 实机及其他显示配置仍待验。
+
+本机试用 App 与两个 ZIP 位于 `build/v2/build7/`。[Safari 实测、步骤和完整哈希](V2_SAFARI_VALIDATION.md) · [Draft PR #3](https://github.com/yoCruzer/ScrollCapture/pull/3)
+
+## V2 · 2026-12-19 · BLOCKED_ENVIRONMENT · 部分试用
+
+[试用单](V2_TRIAL.md) · [验证记录](DEVELOPMENT_LOG.md) · [Draft PR #3](https://github.com/yoCruzer/ScrollCapture/pull/3)
+
+产品 0.3.0 build 6，源码 `702d11a05a1873535b74a6b992a3f2a18803304b`，树 `286e0d1c1c8465bc56717190cd4c05515f1313e2`。独立构建，均为 macOS 15+，本机 ad hoc 签名、未公证，未替换已安装应用。解包后签名、源码清单、架构、最低版本均通过。Intel 真机未验。
+
+| 架构 | 本地路径 | SHA-256 |
+|---|---|---|
+| arm64 | `build/v2/ScrollCapture.app/Contents/MacOS/ScrollCapture` | `6c904bc23145c35f63b62028d19891b85d00ec5204dbb6ffef09086c394c07bf` |
+| arm64 | `build/v2/ScrollCapture-build6-702d11a05a-arm64.zip` | `d3f21225df39e1aefc565d83a5615614f1fd56c3a7f7612a59f184efa1571047` |
+| x86_64 | `build/v2/intel/ScrollCapture.app/Contents/MacOS/ScrollCapture` | `b5f77f4d67745bd1256af23104453decbd3690e85cc2e1b01ec2075257b04b36` |
+| x86_64 | `build/v2/ScrollCapture-build6-702d11a05a-intel.zip` | `04e086d031f1b3b332e9750a057387d19e578142c9998c804317eb90accfccfc` |
+
+M1 受控窗口 OCR 与复制、M2 首屏起步已有分阶段证据。M3 已实现快捷键、保守收尾及仅本机复制，修复独立审查提出的接管、隔离和跨段误删问题。M4 在限制 IP 网络的环境执行 Release 测试 65/65 通过，10 屏合成回放 6/6 像素一致，200 行按顺序忽略空白核对均一致。首次识别 26.84 秒，后五次中位数 1.70 秒。产品无自有网络代码，尚缺完整流程的联网尝试观测。桌面锁定期间两次最终 App 测试在窗口几何校验处停止。未达到 READY_FOR_OWNER_DEVICE_GATE。
+
+1. 桌面解锁后复跑 build 6 受控原生窗口、快捷键至粘贴及 Safari 本地页，分别核对自动和人工收尾。
+2. 补齐 O1/O2、接管和紧凑/普通界面检查、一次首轮和五次后续端到端计时。复核无标尺白边文章配准暂停，不放宽唯一性。
+3. 通过后再交设备验收。Intel、Retina、macOS 15 实机和 Owner 反馈未取得。
+
+## V1 既有证据（仅历史对照）
+
 更新日期：2026-12-02（Asia/Shanghai）
 
 ## 0.2.0 build 4 · 冷启动首帧修复

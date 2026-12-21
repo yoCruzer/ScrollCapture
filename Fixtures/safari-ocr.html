@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>ScrollCapture Synthetic Browser Fixture · bilingual</title>
+<style>
+body{margin:0;background:white;color:#151515;font:22px/40px "PingFang SC",sans-serif}
+article{width:100%;position:relative}p{margin:0;padding-left:52px;height:40px}canvas{position:absolute;left:750px;top:0}
+</style>
+<article></article>
+<script>
+const paper=document.querySelector('article')
+for(let i=1;i<=200;i++){
+  const p=document.createElement('p')
+  p.textContent=i===1?'开始阅读 FIRST':i===200?'阅读完毕 LAST':
+    i===34||i===167?'请在前台登记':
+    i===72?'本期变化 -3.25%   数量 420':
+    '记录 '+String(i).padStart(3,'0')+'   城市阅读室   ROOM '+(1000+i)
+  if(location.hash==='#gap' && i===100)p.style.marginTop='900px'
+  paper.append(p)
+}
+
+const ruler=document.createElement('canvas');ruler.width=12;ruler.height=8000;paper.append(ruler)
+const ctx=ruler.getContext('2d',{alpha:false})
+for(let y=0;y<8000;y++){
+  const tone=(Math.floor(y/40)*29+(39-y%40)*113)%233
+  ctx.fillStyle='rgb('+tone+','+tone+','+tone+')';ctx.fillRect(0,y,12,1)
+}
+</script></html>

@@ -1,5 +1,9 @@
 # ScrollCapture
 
+V2 build 6 提供本地滚动截图和中英文识别，当前可部分试用。[打开试用单](Docs/V2_TRIAL.md)。参见 [V2 开发计划](Docs/OFFLINE_OCR_V2.md)、[可直接复制的 /goal](Docs/OFFLINE_OCR_GOAL.txt) 和 [当前进度](Docs/STATUS.md)。下方能力与包为 V1 历史基线。
+
+## V1
+
 原生 macOS 截图与垂直滚动截图工具，Swift 6 + SwiftUI/AppKit + ScreenCaptureKit，macOS 15+，本地处理。
 
 首屏零拼接修复版 `2ec9950` 已提供 Apple Silicon 和 Intel 两个 macOS 15+ 测试包。当前验证状态、包路径及限制见 [STATUS](Docs/STATUS.md)，「预览」长图复测步骤见 [测试 SOP](Docs/OWNER_TEST_SOP.md)。
