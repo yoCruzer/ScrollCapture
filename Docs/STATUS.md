@@ -1,5 +1,11 @@
 # 当前状态
 
+## V2 · 2026-12-21 · 部分试用 build 7
+
+Safari 27.3 实机测试已在同源 Apple 芯片开发包上复现 build 6 首屏后不滚动，修正后使用本地合成页面完成首屏自动起步、到底、本机 OCR 及隔离剪贴板回读。21 个接缝、200 行，约 19.2 秒完成。少选底部的反例没有误报到底或自动复制。Release 66/66。纯白底且无标尺的独立重复排版样本仍可能在位移不唯一处停止。安装位置的新副本录屏授权、Intel 实机及其他显示配置仍待验。
+
+本机试用 App 与两个 ZIP 位于 `build/v2/build7/`。[Safari 实测、步骤和完整哈希](V2_SAFARI_VALIDATION.md) · [Draft PR #3](https://github.com/yoCruzer/ScrollCapture/pull/3)
+
 ## V2 · 2026-12-19 · BLOCKED_ENVIRONMENT · 部分试用
 
 [试用单](V2_TRIAL.md) · [验证记录](DEVELOPMENT_LOG.md) · [Draft PR #3](https://github.com/yoCruzer/ScrollCapture/pull/3)
